@@ -55,3 +55,5 @@ node packages/headless/scripts/smoke-pi-recovery.mjs
 Windows/NAS 使用隔離資料副本確認歷史、停止、批准與重連；保留正式版和資料備份，勿直接將新版使用過的資料降級。
 
 CI Runner 固定為 Ubuntu 24.04：正式發行 #23 的實際日誌顯示 ubuntu-latest 已切換至 26.04，Playwright 1.58.2 無法安裝 Chromium。固定已支援的 Runner，保留所有瀏覽器驗收與發行安全掃描。
+
+候選驗收增加 Windows 2025 / Node 22 實際解壓發行包、SHA-256、安裝原生依賴和 Worker 恢復測試；NAS 使用原 Dockerfile 建置 Node 22 映像，以非 root、唯讀根檔案系統與受限能力執行同一隔離測試。這些不取代實體機的部署驗收。

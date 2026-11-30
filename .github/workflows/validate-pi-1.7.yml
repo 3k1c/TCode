@@ -33,3 +33,48 @@ jobs:
             release/tcode-headless-win.zip
             release/tcode-headless-win.zip.sha256
             release/latest.json
+
+  windows-bundle:
+    needs: validate
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-1.7-windows-candidate
+          path: candidate
+      - name: Verify, install and recover using shipped Windows bundle
+        shell: pwsh
+        run: |
+          $zip = "candidate/tcode-headless-win.zip"
+          $expected = (Get-Content "$zip.sha256").Split(" ")[0]
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "Candidate checksum mismatch" }
+          Expand-Archive $zip -DestinationPath unpack
+          $bundle = (Resolve-Path "unpack/tcode-headless-win").Path
+          Copy-Item packages/headless/scripts/smoke-pi-recovery.mjs $bundle
+          Set-Location $bundle
+          npm install --omit=dev --no-audit --no-fund
+          if ($LASTEXITCODE) { throw "Runtime dependencies failed" }
+          node -e "require('node-pty'); if (require('@earendil-works/pi-coding-agent/package.json').version !== '1.7.0') process.exit(1)"
+          if ($LASTEXITCODE) { throw "Native runtime or Pi version is incorrect" }
+          $env:TCODE_RECOVERY_SERVER = Join-Path $bundle "server.mjs"
+          node smoke-pi-recovery.mjs
+          if ($LASTEXITCODE) { throw "Windows recovery acceptance failed" }
+  nas-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the deployment Dockerfile
+        run: docker build -f packages/headless/docker/Dockerfile -t tcode-candidate .
+      - name: Verify Pi recovery as an unprivileged container with read-only root
+        run: |
+          docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,mode=1777,size=512m \
+            -v "$PWD/packages/headless/scripts/smoke-pi-recovery.mjs:/app/smoke-pi-recovery.mjs:ro" \
+            -e TCODE_RECOVERY_SERVER=/app/server.mjs \
+            tcode-candidate node /app/smoke-pi-recovery.mjs

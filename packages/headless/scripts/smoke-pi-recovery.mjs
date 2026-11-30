@@ -14,8 +14,10 @@ const require = createRequire(import.meta.url);
 const WebSocket = require("ws");
 const root = mkdtempSync(join(tmpdir(), "tcode-pi-recovery-"));
 const agent = join(root, "agent");
+const home = join(root, "home");
+const serverPath = process.env.TCODE_RECOVERY_SERVER || fileURLToPath(new URL("../dist/server.mjs", import.meta.url));
 const cwd = join(root, "project");
-mkdirSync(agent); mkdirSync(cwd);
+mkdirSync(agent); mkdirSync(cwd); mkdirSync(home);
 const token = randomBytes(24).toString("hex");
 let mode = 429, calls = 0, child, client, output = "";
 const mock = createServer((req, res) => {
@@ -48,8 +50,8 @@ async function waitFor(fn, label, timeout = 15000) {
 }
 async function start() {
 	output = "";
-	child = spawn(process.execPath, [fileURLToPath(new URL("../dist/server.mjs", import.meta.url))], {
-		env: { ...process.env, HOME: join(root, "home"), PI_CODING_AGENT_DIR: agent,
+	child = spawn(process.execPath, [serverPath], {
+		env: { ...process.env, HOME: home, USERPROFILE: home, PI_CODING_AGENT_DIR: agent,
 			TCODE_DATA_DIR: join(root, "data"), TCODE_SCOPE: "local", TCODE_PORT: String(port), TCODE_TOKEN: token },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
