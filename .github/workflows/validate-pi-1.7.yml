@@ -59,7 +59,7 @@ jobs:
           Set-Location $bundle
           npm install --omit=dev --no-audit --no-fund
           if ($LASTEXITCODE) { throw "Runtime dependencies failed" }
-          node -e "require('node-pty'); if (require('@earendil-works/pi-coding-agent/package.json').version !== '1.7.0') process.exit(1)"
+          node -e "require('node-pty'); if (require('./node_modules/@earendil-works/pi-coding-agent/package.json').version !== '1.7.0') process.exit(1)"
           if ($LASTEXITCODE) { throw "Native runtime or Pi version is incorrect" }
           $env:TCODE_RECOVERY_SERVER = Join-Path $bundle "server.mjs"
           node smoke-pi-recovery.mjs
