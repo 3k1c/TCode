@@ -23,6 +23,22 @@ async function withFakeTimers(fn: () => Promise<void> | void) {
 }
 
 describe("ExtensionDialogHost", () => {
+	it("classifies blocked UI and isolates stale request IDs across restarts", async () => {
+		const first = makeHost();
+		const old = first.host.ask("confirm", { title: "approve" });
+		expect(first.requests[0].blockedKind).toBe("permission");
+		first.host.dispose();
+		await expect(old).resolves.toBe(false);
+		const next = makeHost();
+		const auth = next.host.ask("input", { title: "sign in" }, { blockedKind: "auth" });
+		expect(next.requests[0].blockedKind).toBe("auth");
+		expect(next.requests[0].id).not.toBe(first.requests[0].id);
+		next.host.respond(first.requests[0].id, { value: "stale" });
+		expect(next.host.listPending()).toHaveLength(1);
+		next.host.cancelPending();
+		await expect(auth).resolves.toBeUndefined();
+		expect(next.resolved[0].reason).toBe("aborted");
+	});
 	it("pending requests remain available for reconnect and disappear after response", async () => {
 		const { host, requests } = makeHost();
 		const first = host.ask("form", {
@@ -45,7 +61,7 @@ describe("ExtensionDialogHost", () => {
 			title: "选一个",
 			options: ["a", "b"],
 		});
-		expect(requests[0].id).toMatch(/^dlg-s1-\d+$/);
+		expect(requests[0].id).toMatch(/^dlg-s1-[0-9a-f-]{36}$/);
 		expect(typeof requests[0].requestedAt).toBe("number");
 		expect(requests[0].timeoutMs).toBeUndefined();
 

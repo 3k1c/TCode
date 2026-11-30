@@ -1,12 +1,14 @@
 import type {
 	ExtensionDialogRequest,
 	SessionEvent,
+	SessionRuntimeSnapshot,
 	PermissionRequest as SharedPermissionRequest,
 	TodoItem,
 } from "@tcode/shared";
 import {
 	type ActivityEntry,
 	emptyTranscript,
+	isRuntimeBusy,
 	reduceEvent,
 	type SessionPhase,
 	type SessionTranscriptState,
@@ -42,6 +44,7 @@ interface TranscriptStore {
 	markAgentActive: (sessionId: string, active: boolean) => void;
 
 	markCompletionSeen: (sessionId: string) => void;
+	reconcilePending: (runtime: SessionRuntimeSnapshot[]) => void;
 	addPermission: (sessionId: string, req: PermissionRequest) => void;
 	resolvePermission: (sessionId: string, requestId: string) => void;
 
@@ -127,6 +130,31 @@ export const useTranscriptStore = create<TranscriptStore>((set, get) => ({
 			};
 		});
 	},
+	reconcilePending: (runtime) => {
+		if (runtime.some((entry) => !entry.pendingPermissions || !entry.pendingDialogs)) return;
+		set((state) => {
+			const bySession = { ...state.bySession };
+			const live = new Map(runtime.map((entry) => [entry.sessionId, entry]));
+			const ids = new Set([...Object.keys(bySession), ...live.keys()]);
+			for (const id of ids) {
+				const entry = live.get(id);
+				const pendingPermissions = entry?.pendingPermissions ?? [];
+				const pendingDialogs = entry?.pendingDialogs ?? [];
+				const current = bySession[id];
+				if (!current && !pendingPermissions.length && !pendingDialogs.length) continue;
+				const previous = current ?? EMPTY_ENTRY;
+				const sameIds = (a: { id: string }[], b: { id: string }[]) =>
+					a.length === b.length && a.every((item, index) => item.id === b[index]?.id);
+				if (sameIds(previous.pendingPermissions, pendingPermissions) &&
+					sameIds(previous.pendingDialogs, pendingDialogs)) continue;
+				bySession[id] = { ...previous, pendingPermissions, pendingDialogs,
+					agentActive: pendingPermissions.length && isRuntimeBusy(entry) ? true : previous.agentActive,
+					phase: pendingPermissions.length ? "awaiting_permission" :
+						previous.phase === "awaiting_permission" && isRuntimeBusy(entry) ? "streaming" : previous.phase };
+			}
+			return { bySession };
+		});
+	},
 	addPermission: (sessionId, req) => {
 		set((state) => {
 			const current = state.bySession[sessionId];
@@ -135,7 +163,8 @@ export const useTranscriptStore = create<TranscriptStore>((set, get) => ({
 					...state.bySession,
 					[sessionId]: {
 						...(current ?? { ...EMPTY_ENTRY }),
-						pendingPermissions: [...(current?.pendingPermissions ?? []), req],
+						pendingPermissions: (current?.pendingPermissions ?? []).some((item) => item.id === req.id)
+							? current!.pendingPermissions : [...(current?.pendingPermissions ?? []), req],
 						phase: "awaiting_permission",
 					},
 				},

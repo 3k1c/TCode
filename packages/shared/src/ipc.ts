@@ -15,6 +15,7 @@ import type {
 	PermissionRequest,
 	PermissionResolved,
 	SessionEventEnvelope,
+	SessionRuntimeSnapshot,
 	TrustRequest,
 	UiState,
 } from "./session";
@@ -76,7 +77,7 @@ export interface PiApi extends InvokeApi<typeof CHANNEL_TABLE> {
 	onEvent(cb: (payload: SessionEventEnvelope) => void): () => void;
 
 	/** Headless websocket reconnection snapshot; native desktop does not need this event. */
-	onRuntimeSnapshot?(cb: (sessions: { sessionId: string; streaming: boolean; compacting: boolean; stopping?: boolean }[]) => void): () => void;
+	onRuntimeSnapshot?(cb: (sessions: SessionRuntimeSnapshot[]) => void): () => void;
 
 	onSessionsChanged(cb: () => void): () => void;
 

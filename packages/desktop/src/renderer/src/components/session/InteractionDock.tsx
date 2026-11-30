@@ -366,6 +366,9 @@ export function InteractionDock({ sessionId }: { sessionId: string | null }) {
 					: shown.kind === "form"
 						? t("interaction.hintForm")
 						: t("interaction.hintConfirm");
+	const blockedKind = shown.blockedKind ?? (shown.kind === "confirm" ? "permission" : "question");
+	const classification = blockedKind === "permission" ? t("interaction.blockedPermission") :
+		blockedKind === "auth" ? t("interaction.blockedAuth") : t("interaction.blockedQuestion");
 	const Glyph = KIND_GLYPH[shown.kind];
 
 	return (
@@ -382,7 +385,7 @@ export function InteractionDock({ sessionId }: { sessionId: string | null }) {
 						leaving ? "dock-exit" : ""
 					}`}
 				>
-					{(shown.title || queueCount > 0) && (
+					{(shown.title || queueCount > 0 || classification) && (
 						<div className="flex min-h-5 items-center gap-2">
 							<span className="flex-none text-ink-faint" aria-hidden="true">
 								<Glyph />
@@ -390,6 +393,7 @@ export function InteractionDock({ sessionId }: { sessionId: string | null }) {
 							<h3 className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[-0.01em] text-ink-2">
 								{shown.title}
 							</h3>
+							<span className="shrink-0 text-[11px] text-ink-faint">{classification}</span>
 							<HeadMeta request={shown} queueCount={queueCount} />
 						</div>
 					)}
@@ -419,6 +423,7 @@ export function InteractionDock({ sessionId }: { sessionId: string | null }) {
 						<InputBody
 							inputRef={inputRef}
 							placeholder={shown.placeholder}
+							secret={blockedKind === "auth"}
 							onSubmit={(value) => void respond({ value })}
 						/>
 					)}
@@ -496,17 +501,21 @@ export function InteractionDock({ sessionId }: { sessionId: string | null }) {
 function InputBody({
 	inputRef,
 	placeholder,
+	secret,
 	onSubmit,
 }: {
 	inputRef: React.RefObject<HTMLInputElement | null>;
 	placeholder?: string;
+	secret?: boolean;
 	onSubmit: (value: string) => void;
 }) {
 	return (
 		<div className="flex items-center gap-2 border-b border-border px-0.5 pt-1 pb-1.5 focus-within:border-accent">
 			<input
 				ref={inputRef}
-				type="text"
+				type={secret ? "password" : "text"}
+				autoComplete={secret ? "off" : undefined}
+				spellCheck={secret ? false : undefined}
 				placeholder={placeholder}
 				className="min-w-0 flex-1 border-none bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-faint"
 				onKeyDown={(e) => {

@@ -1,0 +1,35 @@
+name: Validate Pi 1.7 candidate
+on:
+  push:
+    branches: [tcode/pi-1.7-recovery-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install exact dependencies
+        run: ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
+      - name: Verify Pi packages
+        run: npm ls @earendil-works/pi-ai @earendil-works/pi-coding-agent @earendil-works/pi-mcp
+      - name: Typecheck and regression tests
+        run: |
+          npm run typecheck
+          npm test
+      - name: Build, scan, smoke and package without publishing
+        run: STEPS=build,scan,smoke,package packages/headless/scripts/release.sh
+      - name: Worker crash/restart and retry interruption
+        run: node packages/headless/scripts/smoke-pi-recovery.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-1.7-windows-candidate
+          path: |
+            release/tcode-headless-win.zip
+            release/tcode-headless-win.zip.sha256
+            release/latest.json

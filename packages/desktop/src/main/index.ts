@@ -32,7 +32,7 @@ import { setTaskNotifyEnabled } from "./task-notify";
 import { destroyTray, setupTray } from "./tray";
 import { loadUiPluginsConfig } from "./ui-plugins/config";
 import { UiPluginManager, uiPluginsResourcesDir } from "./ui-plugins/manager";
-import { loadUiState, onUiStateSaved } from "./ui-state";
+import { loadUiState, onUiStateSaved, loadSessionPermissionMode, saveSessionPermissionMode } from "./ui-state";
 import { UpdateManager } from "./updater";
 import { WebBridgeService } from "./web-bridge";
 import {
@@ -248,6 +248,8 @@ app.whenReady().then(async () => {
 	});
 
 	backend = new PiBackend({
+		loadPermissionMode: loadSessionPermissionMode,
+		savePermissionMode: saveSessionPermissionMode,
 		desktopIntegration: {
 			appendSystemPrompt: () => desktopSystemPrompt(),
 			additionalSkillPaths: [

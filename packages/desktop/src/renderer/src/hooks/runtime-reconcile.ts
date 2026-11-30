@@ -1,9 +1,6 @@
 /** The backend (Pi) is the authority on whether a session is still running. */
-export interface RuntimeSession {
-	sessionId: string;
-	streaming: boolean;
-	compacting: boolean;
-}
+import { isRuntimeBusy, type SessionRuntimeSnapshot } from "@tcode/shared";
+export type RuntimeSession = SessionRuntimeSnapshot;
 
 export interface LocalRunState {
 	agentActive: boolean;
@@ -19,9 +16,9 @@ export function runtimeReconcileAction(
 ): RuntimeReconcileAction {
 	if (!local) return "none";
 	const backendRunning = runtime.some(
-		(entry) => entry.sessionId === sessionId && (entry.streaming || entry.compacting),
+		(entry) => entry.sessionId === sessionId && isRuntimeBusy(entry),
 	);
-	const localRunning = local.agentActive || local.phase === "streaming";
+	const localRunning = local.agentActive || local.phase === "streaming" || local.phase === "awaiting_permission";
 	if (backendRunning === localRunning) return "none";
 	return backendRunning ? "restore-active" : "reload-idle";
 }

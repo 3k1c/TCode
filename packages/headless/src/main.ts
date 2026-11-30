@@ -16,7 +16,7 @@ import { UiPluginManager, uiPluginsResourcesDir } from "../../desktop/src/main/u
 import { WebBridgeService, broadcastBridgeEvent, hasBridgeClients, setBridgeExtensionHandler } from "../../desktop/src/main/web-bridge";
 import { registerRemoteBrowserIpc } from "../../desktop/src/main/ipc/remote-browser";
 import type { RemoteBrowserManager } from "../../desktop/src/main/remote-browser";
-import { loadUiState } from "../../desktop/src/main/ui-state";
+import { loadUiState, loadSessionPermissionMode, saveSessionPermissionMode } from "../../desktop/src/main/ui-state";
 import { HeadlessBrowserManager } from "./chromium-browser";
 import { makeHeadlessBrowserTool } from "./chromium-browser-tool";
 import { setExternalTaskNotifier } from "../../desktop/src/main/task-notify";
@@ -98,6 +98,8 @@ async function main(): Promise<void> {
 	};
 
 	const backend: PiBackend = new PiBackend({
+		loadPermissionMode: loadSessionPermissionMode,
+		savePermissionMode: saveSessionPermissionMode,
 		desktopIntegration: {
 			appendSystemPrompt: () => {
 				const body = readSeededSkillBody(TCODE_RULES_SKILL);

@@ -16,7 +16,7 @@ const piMock = vi.hoisted(() => ({
 	markSessionHistoryReady: vi.fn(() => Promise.resolve()),
 	getFollowUpMessages: vi.fn(() => Promise.resolve([])),
 	getTodos: vi.fn(() => Promise.resolve([])),
-	getPermissionMode: vi.fn(() => Promise.resolve("default" as const)),
+	getPermissionMode: vi.fn<() => Promise<PermissionMode>>(() => Promise.resolve("default")),
 	setPermissionMode: vi.fn(() => Promise.resolve()),
 	loadSessionPermissionMode: vi.fn<() => Promise<PermissionMode | null>>(() => Promise.resolve(null)),
 
@@ -70,6 +70,7 @@ beforeEach(() => {
 	piMock.getSessionMessages.mockReset().mockResolvedValue([]);
 
 	piMock.loadSessionPermissionMode.mockReset().mockResolvedValue(null);
+	piMock.getPermissionMode.mockReset().mockResolvedValue("default");
 	resetStore();
 	useTranscriptStore.setState({ bySession: {} });
 });
@@ -178,17 +179,17 @@ describe("openFromHistory", () => {
 		expect(useSessionsStore.getState().activeSessionId).toBe("sub-1");
 	});
 
-	it("打开会话时用主进程现读的记忆档位盖过后端默认值（D7）", async () => {
+	it("打开会话以 Worker 实际权限为准", async () => {
 		piMock.openSession.mockResolvedValue(realMeta("hist-2", "/proj"));
 		piMock.getSessionMessages.mockResolvedValue([]);
-		piMock.getPermissionMode.mockResolvedValue("default");
+		piMock.getPermissionMode.mockResolvedValue("viewOnly");
 
 		piMock.loadSessionPermissionMode.mockResolvedValue("fullAccess");
 
 		await useSessionsStore.getState().openFromHistory("/tmp/hist-2.jsonl");
 
-		expect(piMock.setPermissionMode).toHaveBeenCalledWith({ sessionId: "hist-2", mode: "fullAccess" });
-		expect(useSessionsStore.getState().permissionModes["hist-2"]).toBe("fullAccess");
+		expect(piMock.setPermissionMode).not.toHaveBeenCalled();
+		expect(useSessionsStore.getState().permissionModes["hist-2"]).toBe("viewOnly");
 	});
 
 	it("没有记录时保持后端默认值（新会话/fork 不受影响）", async () => {
@@ -472,12 +473,12 @@ describe("permissionModes「缺 key = default」语义", () => {
 		expect(piMock.setPermissionMode).toHaveBeenCalledWith({ sessionId: "s1", mode: "default" });
 	});
 
-	it("成功置非 default → 记忆落盘（D7：按会话持久化）", async () => {
+	it("成功置非 default → Worker 保存，renderer 更新镜像", async () => {
 		useSessionsStore.setState({ sessions: [realMeta("s1", "/p")], activeSessionId: "s1" });
 		await useSessionsStore.getState().setSessionPermissionMode("s1", "fullAccess");
-		expect(piMock.saveUiState).toHaveBeenLastCalledWith({
-			state: { sessionPermissionModes: { s1: "fullAccess" } },
-		});
+		expect(piMock.setPermissionMode).toHaveBeenCalledWith({ sessionId: "s1", mode: "fullAccess" });
+		expect(useUiPreferencesStore.getState().sessionPermissionModes.s1).toBe("fullAccess");
+		expect(piMock.saveUiState).not.toHaveBeenCalled();
 	});
 
 	it("失败回滚时不记（D7：只记成功的档位）", async () => {
@@ -784,7 +785,7 @@ describe("GC close 在途的选择竞态（spec D5）", () => {
 		expect(useSessionsStore.getState().sessions.map((s) => s.sessionId)).toEqual(["a"]);
 	});
 
-	it("reopen 成功后把 renderer 持有的权限档位拉回新 backend 会话（重开一律 default 起步）", async () => {
+	it("reopen 采用 Worker 恢复的权限", async () => {
 		useSessionsStore.setState({
 			sessions: [realMeta("a", "/p"), realMeta("b", "/p")],
 			activeSessionId: "a",
@@ -803,11 +804,11 @@ describe("GC close 在途的选择竞态（spec D5）", () => {
 		const result = await unloading;
 
 		expect(result).toEqual({ closed: false });
-		expect(piMock.setPermissionMode).toHaveBeenCalledWith({ sessionId: "b", mode: "fullAccess" });
-		expect(useSessionsStore.getState().permissionModes.b).toBe("fullAccess");
+		expect(piMock.setPermissionMode).not.toHaveBeenCalled();
+		expect(useSessionsStore.getState().permissionModes.b).toBeUndefined();
 	});
 
-	it("reopen 成功后权限档位恢复失败：返回 closed:false，但 renderer 回落 default（不能显示后端没执行的档位）", async () => {
+	it("reopen 权限读取失败保守显示 viewOnly", async () => {
 		useSessionsStore.setState({
 			sessions: [realMeta("a", "/p"), realMeta("b", "/p")],
 			activeSessionId: "a",
@@ -817,7 +818,7 @@ describe("GC close 在途的选择竞态（spec D5）", () => {
 		const closing = deferred<{ closed: boolean }>();
 		piMock.closeSession.mockImplementationOnce(() => closing.promise);
 		piMock.openSession.mockResolvedValueOnce(realMeta("b", "/p"));
-		piMock.setPermissionMode.mockRejectedValueOnce(new Error("mode boom"));
+		piMock.getPermissionMode.mockRejectedValueOnce(new Error("mode boom"));
 		useTranscriptStore.getState().setFollowUpQueue("b", ["kept"]);
 
 		const unloading = useSessionsStore.getState().unloadSession("b");
@@ -826,7 +827,7 @@ describe("GC close 在途的选择竞态（spec D5）", () => {
 		const result = await unloading;
 
 		expect(result).toEqual({ closed: false });
-		expect(useSessionsStore.getState().permissionModes.b).toBeUndefined();
+		expect(useSessionsStore.getState().permissionModes.b).toBe("viewOnly");
 		expect(toastKeys()).toContain("toast.permissionModeFailed");
 		expect(useSessionsStore.getState().sessions.map((s) => s.sessionId)).toEqual(["a", "b"]);
 	});

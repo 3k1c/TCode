@@ -23,3 +23,11 @@ describe("runtime status reconciliation", () => {
 		expect(runtimeReconcileAction("s2", { agentActive: false, phase: "idle" }, running)).toBe("none");
 	});
 });
+
+it("does not report retry backoff, stopping or busy as completion", () => {
+	for (const state of [{ retrying: true }, { stopping: true }, { busy: true }]) {
+		expect(runtimeReconcileAction("s1", { agentActive: true, phase: "streaming" }, [
+			{ sessionId: "s1", streaming: false, compacting: false, ...state },
+		])).toBe("none");
+	}
+});

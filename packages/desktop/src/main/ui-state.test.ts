@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 const env = vi.hoisted(() => ({ dir: "" }));
 vi.mock("electron", () => ({ app: { getPath: () => env.dir } }));
 
-import { loadUiState, saveUiState } from "./ui-state";
+import { loadSessionPermissionMode, saveSessionPermissionMode, loadUiState, saveUiState } from "./ui-state";
 
 let root = "";
 const file = () => join(root, "ui-state.json");
@@ -196,14 +196,14 @@ describe("sessionWorkspace 白名单（临时会话工作区）", () => {
 });
 
 describe("sessionPermissionModes 白名单（D7：按会话记住权限模式）", () => {
-	it("只收 fullAccess，且丢掉 default 与非法值", async () => {
+	it("保留合法权限，非法显式模式降为 viewOnly", async () => {
 		writeFileSync(
 			file(),
 			JSON.stringify({
-				sessionPermissionModes: { a: "fullAccess", b: "default", c: "root", d: 3, "": "fullAccess" },
+				sessionPermissionModes: { a: "fullAccess", b: "default", c: "root", d: 3, e: "viewOnly", "": "fullAccess" },
 			}),
 		);
-		expect((await loadUiState())?.sessionPermissionModes).toEqual({ a: "fullAccess" });
+		expect((await loadUiState())?.sessionPermissionModes).toEqual({ a: "fullAccess", c: "viewOnly", d: "viewOnly", e: "viewOnly" });
 	});
 
 	it("非对象（数组/字符串/数字/null）一律落成 {}，不炸启动", async () => {
@@ -222,5 +222,25 @@ describe("sessionPermissionModes 白名单（D7：按会话记住权限模式）
 	it("写入后读回：非默认档位保留", async () => {
 		await saveUiState({ sessionPermissionModes: { s1: "fullAccess" } });
 		expect((await loadUiState())?.sessionPermissionModes).toEqual({ s1: "fullAccess" });
+	});
+});
+
+describe("authoritative per-session permissions", () => {
+	it("persists independent policies and fails closed on corrupt state", async () => {
+		expect(await loadSessionPermissionMode("a")).toBe("default");
+		await Promise.all([saveSessionPermissionMode("a", "viewOnly"), saveSessionPermissionMode("b", "fullAccess")]);
+		expect(await loadSessionPermissionMode("a")).toBe("viewOnly");
+		expect(await loadSessionPermissionMode("b")).toBe("fullAccess");
+		await saveSessionPermissionMode("b", "default");
+		expect(await loadSessionPermissionMode("b")).toBe("default");
+		writeFileSync(file(), JSON.stringify({ sessionPermissionModes: { a: "invalid" } }));
+		await saveUiState({ theme: "dark" });
+		expect(await loadSessionPermissionMode("a")).toBe("viewOnly");
+		writeFileSync(file(), JSON.stringify({ sessionPermissionModes: [] }));
+		await expect(saveUiState({ theme: "light" })).rejects.toThrow();
+		expect(await loadSessionPermissionMode("a")).toBe("viewOnly");
+		writeFileSync(file(), "{bad");
+		expect(await loadSessionPermissionMode("a")).toBe("viewOnly");
+		await expect(saveSessionPermissionMode("a", "fullAccess")).rejects.toThrow();
 	});
 });

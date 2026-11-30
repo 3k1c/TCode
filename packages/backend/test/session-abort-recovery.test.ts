@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { PiBackend } from "../src/pi-backend";
+import { PermissionGate } from "../src/permissions/gate";
+import { ExtensionDialogHost } from "../src/session/extension-dialog-host";
 import type { SessionRegistry } from "../src/session/registry";
 
 const root = mkdtempSync(join(tmpdir(), "pi-abort-recovery-"));
@@ -22,12 +24,16 @@ function setup(abort: () => Promise<void>, streaming = true) {
     abort: vi.fn(abort),
     sessionManager: { getSessionFile: () => file },
   };
+  const gate = new PermissionGate(() => {});
+  gate.bindSession(sessionId);
+  const dialogs = new ExtensionDialogHost({ onRequest: () => {}, onResolved: () => {} });
+  dialogs.bind(sessionId);
   const entry = {
     session: session as unknown as AgentSession,
     unsubscribe: vi.fn(),
     cwd: root,
-    gate: { dispose: vi.fn() },
-    dialogs: { dispose: vi.fn() },
+    gate,
+    dialogs,
     modeRef: { current: "default" },
   };
   registry.add(entry as never);
@@ -36,7 +42,7 @@ function setup(abort: () => Promise<void>, streaming = true) {
   });
   const open = vi.spyOn(backend, "openSession").mockResolvedValue({ sessionId } as never);
   const emit = vi.spyOn(backend as never, "emitEvent" as never).mockImplementation(() => {});
-  return { backend, registry, session, dispose, open, emit };
+  return { backend, registry, session, dispose, open, emit, gate, dialogs };
 }
 
 describe("PiBackend abort recovery", () => {
@@ -52,6 +58,24 @@ describe("PiBackend abort recovery", () => {
     expect(registry.has("stuck")).toBe(true);
     expect(open).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("aborts an approval and dialog without reopening the Session", async () => {
+    let finish!: () => void;
+    const { backend, gate, dialogs, registry } = setup(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const permission = gate.confirm("write", "allow?");
+    const dialog = dialogs.ask("confirm", { title: "continue?" });
+    expect(backend.listActiveSessionRuntime()[0].pendingPermissions).toHaveLength(1);
+    expect(backend.listActiveSessionRuntime()[0].pendingDialogs).toHaveLength(1);
+    const abort = backend.abort("stuck");
+    await expect(permission).resolves.toBe(false);
+    await expect(dialog).resolves.toBe(false);
+    expect(backend.listActiveSessionRuntime()[0].stopping).toBe(true);
+    finish();
+    await abort;
+    expect(registry.has("stuck")).toBe(true);
+    expect(gate.listPending()).toEqual([]);
+    expect(dialogs.listPending()).toEqual([]);
   });
 
   it("leaves a normally-aborted session intact", async () => {

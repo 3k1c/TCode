@@ -270,13 +270,11 @@ export const useUiPreferencesStore = create<UiPreferencesStore>((set, get) => ({
 			const next = { ...current };
 			delete next[sessionId];
 			set({ sessionPermissionModes: next });
-			persistPatch({ sessionPermissionModes: next });
 			return;
 		}
 		if (current[sessionId] === mode) return;
 		const next = { ...current, [sessionId]: mode };
 		set({ sessionPermissionModes: next });
-		persistPatch({ sessionPermissionModes: next });
 	},
 
 	forgetPermissionMode: (sessionId) => {
@@ -285,7 +283,6 @@ export const useUiPreferencesStore = create<UiPreferencesStore>((set, get) => ({
 		const next = { ...current };
 		delete next[sessionId];
 		set({ sessionPermissionModes: next });
-		persistPatch({ sessionPermissionModes: next });
 	},
 }));
 

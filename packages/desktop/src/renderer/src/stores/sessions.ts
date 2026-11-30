@@ -209,15 +209,11 @@ async function loadSessionBundleInner(
 		useTranscriptStore.getState().bySession[sessionId]?.agentActive === true;
 	const transcriptBefore = useTranscriptStore.getState().bySession[sessionId];
 	const openingEpoch = historyOpenEpoch(sessionId);
-	const [history, followUpQueue, todos, permissionMode, storedPermissionMode] = await Promise.all([
+	const [history, followUpQueue, todos, permissionMode] = await Promise.all([
 		skipHistory ? Promise.resolve(null) : getPi().getSessionMessages({ sessionId }),
 		getPi().getFollowUpMessages({ sessionId }),
 		getPi().getTodos({ sessionId }),
 		getPi().getPermissionMode({ sessionId }),
-
-		getPi()
-			.loadSessionPermissionMode({ sessionId })
-			.catch(() => null),
 	]);
 
 	const transcriptNow = useTranscriptStore.getState().bySession[sessionId];
@@ -243,15 +239,6 @@ async function loadSessionBundleInner(
 		);
 	}
 
-	const remembered = storedPermissionMode;
-	if (remembered && remembered !== permissionMode) {
-		try {
-			await getPi().setPermissionMode({ sessionId, mode: remembered });
-			applyBackendPermissionMode(sessionId, remembered);
-		} catch (error) {
-			console.warn("恢复会话权限模式失败", error);
-		}
-	}
 }
 
 function applyBackendPermissionMode(sessionId: string, mode: PermissionMode): void {
@@ -261,13 +248,11 @@ function applyBackendPermissionMode(sessionId: string, mode: PermissionMode): vo
 }
 
 async function restorePermissionMode(sessionId: string): Promise<void> {
-	const mode = useSessionsStore.getState().permissionModes[sessionId];
-	if (!mode || mode === "default") return;
 	try {
-		await getPi().setPermissionMode({ sessionId, mode });
+		applyBackendPermissionMode(sessionId, await getPi().getPermissionMode({ sessionId }));
 	} catch (error) {
 		console.warn("恢复会话权限模式失败", error);
-		applyBackendPermissionMode(sessionId, "default");
+		applyBackendPermissionMode(sessionId, "viewOnly");
 		pushToast("warning", "toast.permissionModeFailed", errText(error));
 	}
 }

@@ -16,7 +16,7 @@ import { resolveExistingPath } from "../path-target";
 import { releaseNotesFor } from "../release-notes";
 import { deviceId } from "../service-link";
 import { notifyTest } from "../task-notify";
-import { loadUiState, saveUiState } from "../ui-state";
+import { loadUiState, saveUiState, loadSessionPermissionMode } from "../ui-state";
 import { ackQuitDialog, setQuitGuard } from "../window";
 import { sendToRenderer } from "./index";
 import { registerInvokeHandlers } from "./invoke";
@@ -79,13 +79,12 @@ export function registerAppIpc(backend: PiBackend): void {
 
 		getDailyDir: () => ensureDailyDir(),
 		loadUiState: () => loadUiState(),
-		loadSessionPermissionMode: async ({ sessionId }) =>
-			(await loadUiState())?.sessionPermissionModes?.[sessionId] ?? null,
+		loadSessionPermissionMode: ({ sessionId }) => loadSessionPermissionMode(sessionId),
 		saveUiState: async ({ state }) => {
-			if (state.theme) nativeTheme.themeSource = state.theme;
-			await saveUiState(state);
-
-			sendToRenderer(IpcChannels.UiStateChanged, state);
+			const { sessionPermissionModes: _ignored, ...patch } = state;
+			if (patch.theme) nativeTheme.themeSource = patch.theme;
+			await saveUiState(patch);
+			sendToRenderer(IpcChannels.UiStateChanged, patch);
 		},
 
 		setUiLanguage: ({ language, chatLanguage }) => {

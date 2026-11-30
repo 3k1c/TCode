@@ -29,6 +29,7 @@ import type {
 	SessionMessage,
 	SessionMeta,
 	SessionStats,
+	SessionRuntimeSnapshot,
 	SlashCommandInfo,
 	TrustAnswer,
 	UiState,
@@ -73,7 +74,7 @@ export const SESSION_CHANNELS = {
 	listAllSessions: ch("session:listAll")<void, SessionMeta[]>(),
 	getActiveSessionRuntime: ch("session:activeRuntime")<
 		void,
-		{ sessionId: string; streaming: boolean; compacting: boolean; stopping?: boolean }[]
+		SessionRuntimeSnapshot[]
 	>(),
 	openSession: ch("session:open")<{ filePath: string }, SessionMeta>(),
 

@@ -47,6 +47,7 @@ import type {
 	PermissionMode,
 	PermissionRequest,
 	PermissionResolved,
+	SessionRuntimeSnapshot,
 	QuotaInfo,
 	SessionCloseIntent,
 	SessionEvent,
@@ -215,6 +216,8 @@ export interface PiBackendOptions {
 	permissionExtension?: boolean;
 
 	projectTrust?: boolean;
+	loadPermissionMode?: (sessionId: string) => Promise<PermissionMode>;
+	savePermissionMode?: (sessionId: string, mode: PermissionMode) => Promise<void>;
 
 	webFetch?: boolean | { allowRanges?: string[] };
 
@@ -1009,6 +1012,7 @@ export class PiBackend {
 		const runtime = await this.getModelRuntime();
 		const cwd = sessionManager.getCwd() || process.cwd();
 		const readOnly = isSubagentSessionPath(filePath);
+		const initialMode = await this.restorePermissionMode(sessionManager.getSessionId());
 		const session = await this.wireSession(cwd, readOnly, async (deps) => {
 			const { settingsManager, resourceLoader } = await deps.load();
 			return createAgentSession({
@@ -1020,7 +1024,7 @@ export class PiBackend {
 				resourceLoader,
 				customTools: this.buildCustomTools(deps.gate, deps.preferBuiltin),
 			});
-		});
+		}, initialMode);
 		log.info("session opened", session.sessionId, { file: filePath });
 
 		this.scheduleAiTitle(session, readOnly);
@@ -1036,12 +1040,13 @@ export class PiBackend {
 
 			load: () => Promise<{ settingsManager: SettingsManager; resourceLoader: DefaultResourceLoader }>;
 		}) => Promise<CreateAgentSessionResult>,
+		initialMode: PermissionMode = "default",
 	): Promise<AgentSession> {
 		const gate = new PermissionGate((req) => this.permissionEmitter.emit(req));
 
 		const confirmBridge: PermissionConfirm = (title, message, meta) => gate.confirm(title, message, meta);
 
-		const modeRef: PermissionModeRef = { current: "default" };
+		const modeRef: PermissionModeRef = { current: initialMode };
 		let loaded: { settingsManager: SettingsManager; resourceLoader: DefaultResourceLoader } | undefined;
 		const load = async () => {
 			loaded ??= await this.projectLoader.load(cwd, { confirm: confirmBridge, modeRef });
@@ -1139,8 +1144,8 @@ export class PiBackend {
 		const entry = this.registry.get(sessionId);
 
 		if (!entry) return { closed: true };
-		if (entry.session.isStreaming) {
-			log.warn("closeSession ignored: streaming", sessionId);
+		if (this.sessionBusy(entry.session)) {
+			log.warn("closeSession ignored: busy", sessionId);
 			return { closed: false };
 		}
 
@@ -1214,7 +1219,14 @@ export class PiBackend {
 		let running = this.stopping.get(sessionId);
 		if (!running) {
 			// Never replace a running Pi Session to fake successful cancellation.
-			const task = Promise.resolve().then(() => entry.session.abort());
+			const task = Promise.resolve().then(async () => {
+				const abort = entry.session.abort();
+				for (const requestId of entry.gate.cancelPending()) {
+					this.permissionResolvedEmitter.emit({ sessionId, requestId, answered: false });
+				}
+				entry.dialogs.cancelPending();
+				await abort;
+			});
 			running = task.finally(() => {
 				if (this.stopping.get(sessionId) === running) this.stopping.delete(sessionId);
 			});
@@ -1328,17 +1340,21 @@ export class PiBackend {
 		return this.eventRates.snapshot();
 	}
 
-	listActiveSessionRuntime(): {
-		sessionId: string;
-		streaming: boolean;
-		compacting: boolean;
-		stopping: boolean;
-	}[] {
-		return this.registry.list().map(({ session }) => ({
+	private sessionBusy(session: RegisteredSession["session"]): boolean {
+		return session.isIdle === false || session.isStreaming || session.isCompacting ||
+			session.isRetrying || this.stopping.has(session.sessionId);
+	}
+
+	listActiveSessionRuntime(): SessionRuntimeSnapshot[] {
+		return this.registry.list().map(({ session, gate, dialogs }) => ({
 			sessionId: session.sessionId,
 			streaming: session.isStreaming,
 			compacting: session.isCompacting,
 			stopping: this.stopping.has(session.sessionId),
+			busy: this.sessionBusy(session),
+			retrying: session.isRetrying,
+			pendingPermissions: gate.listPending(),
+			pendingDialogs: dialogs.listPending(),
 		}));
 	}
 
@@ -1403,7 +1419,7 @@ export class PiBackend {
 
 	private async reloadNonStreamingSessions(): Promise<void> {
 		for (const entry of this.registry.list()) {
-			if (entry.session.isStreaming || entry.session.isCompacting) {
+			if (this.sessionBusy(entry.session)) {
 				log.info("skip skill reload while busy", entry.session.sessionId);
 				continue;
 			}
@@ -1798,14 +1814,29 @@ export class PiBackend {
 		return { enabled: loadPermissionConfig(getAgentDir()).enabled };
 	}
 
-	getSessionPermissionMode(sessionId: string): PermissionMode {
-		return this.registry.get(sessionId)?.modeRef.current ?? "default";
+	private async restorePermissionMode(sessionId: string): Promise<PermissionMode> {
+		try {
+			const mode = await this.options.loadPermissionMode?.(sessionId);
+			return mode === undefined || mode === "default" ? "default" :
+				mode === "fullAccess" || mode === "viewOnly" ? mode : "viewOnly";
+		} catch {
+			log.warn("permission mode restore failed; using viewOnly", sessionId);
+			return "viewOnly";
+		}
 	}
 
-	setSessionPermissionMode(sessionId: string, mode: PermissionMode): void {
+	async getSessionPermissionMode(sessionId: string): Promise<PermissionMode> {
+		return this.registry.get(sessionId)?.modeRef.current ?? this.restorePermissionMode(sessionId);
+	}
+
+	async setSessionPermissionMode(sessionId: string, mode: PermissionMode): Promise<void> {
+		if (mode !== "default" && mode !== "viewOnly" && mode !== "fullAccess") throw new Error("Invalid permission mode");
 		const entry = this.registry.get(sessionId);
 		if (!entry) throw new Error(`Session not found: ${sessionId}`);
+		await this.options.savePermissionMode?.(sessionId, mode);
 		entry.modeRef.current = mode;
+		const current = this.registry.get(sessionId);
+		if (current) current.modeRef.current = mode;
 		log.info("permission mode", sessionId, { mode });
 	}
 

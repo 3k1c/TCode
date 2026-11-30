@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readdir, rename, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createLogger } from "../log";
@@ -107,22 +108,24 @@ export class TraceRecorder {
 		this.closed = true;
 		clearInterval(this.timer);
 
-		while (this.flushing) await new Promise((resolve) => setTimeout(resolve, 5));
-		await this.flush();
+		while (this.flushing || this.buffer.length) {
+			if (this.flushing) await new Promise((resolve) => setTimeout(resolve, 5));
+			else await this.flush();
+		}
 	}
 
 	private async flush(): Promise<void> {
 		if (this.flushing || this.buffer.length === 0) return;
 		this.flushing = true;
+		const batch = this.buffer.splice(0, FLUSH_BATCH_SIZE);
+		this.bufferBytes -= batch.reduce((sum, line) => sum + line.length, 0);
 		let chunk: string;
 		try {
-			chunk = `${this.buffer.join("\n")}\n`;
+			chunk = `${batch.join("\n")}\n`;
 		} catch (err) {
 			log.error("trace flush join failed, batch dropped", this.filePath, err);
 			chunk = `{"ts":${Date.now()},"_truncated":true,"type":"trace_gap","reason":"flush_join_failed"}\n`;
 		}
-		this.buffer.length = 0;
-		this.bufferBytes = 0;
 		try {
 			await appendFile(this.filePath, chunk, "utf-8");
 			this.sizeBytes += Buffer.byteLength(chunk, "utf-8");
@@ -132,6 +135,7 @@ export class TraceRecorder {
 			log.error("trace write failed", this.filePath, err);
 		} finally {
 			this.flushing = false;
+			if (!this.closed && this.buffer.length >= FLUSH_BATCH_SIZE) void this.flush();
 		}
 	}
 
@@ -139,7 +143,7 @@ export class TraceRecorder {
 		try {
 			const dir = dirname(this.filePath);
 			const ts = new Date().toISOString().replace(/[:.]/g, "-");
-			await rename(this.filePath, join(dir, `trace-${this.sessionId}.${ts}.jsonl`));
+			await rename(this.filePath, join(dir, `trace-${this.sessionId}.${ts}-${randomUUID()}.jsonl`));
 			this.sizeBytes = 0;
 			await sweepArchived(dir, this.sessionId);
 		} catch (err) {

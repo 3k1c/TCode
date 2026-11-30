@@ -281,6 +281,8 @@ describe("transcript reducer", () => {
 		expect(state.messages[0]).toMatchObject({ kind: "assistant", text: "Hi", id: streamingId });
 
 		state = reduceEvent(state, ev("agent_end", { willRetry: false, messages: [] }));
+		expect(state.agentActive).toBe(true);
+		state = reduceEvent(state, ev("agent_settled"));
 		expect(state.agentActive).toBe(false);
 
 		state = reduceEvent(state, ev("agent_start"));
@@ -1452,7 +1454,7 @@ describe("transcript reducer", () => {
 		expect(state.streaming?.tools[0]?.diff).toBeUndefined();
 	});
 
-	it("轮次计时：tool_execution_end 盖 endedAt，agent_end/settled 盖 runEndedAt，agent_start 清", () => {
+	it("轮次计时：tool_execution_end 盖 endedAt，只有 agent_settled 盖 runEndedAt，agent_start 清", () => {
 		let state = emptyTranscript();
 		state = reduceEvent(state, ev("agent_start"));
 		expect(state.runEndedAt).toBeUndefined();
@@ -1491,6 +1493,8 @@ describe("transcript reducer", () => {
 		expect(state.runEndedAt).toBeUndefined();
 		const endBefore = Date.now();
 		state = reduceEvent(state, ev("agent_end", { willRetry: false, messages: [] }));
+		expect(state.runEndedAt).toBeUndefined();
+		state = reduceEvent(state, ev("agent_settled"));
 		expect(state.runEndedAt).toBeGreaterThanOrEqual(endBefore);
 
 		state = reduceEvent(state, ev("agent_start"));
@@ -1672,7 +1676,7 @@ describe("transcript store unseenCompletion", () => {
 		const store = useTranscriptStore.getState();
 		store.applyEvent("s1", ev("agent_start"), { isActiveViewing: false });
 		expect(entry("s1")?.unseenCompletion).toBe(false);
-		store.applyEvent("s1", ev("agent_end"), { isActiveViewing: false });
+		store.applyEvent("s1", ev("agent_settled"), { isActiveViewing: false });
 		expect(entry("s1")?.agentActive).toBe(false);
 		expect(entry("s1")?.unseenCompletion).toBe(true);
 		useTranscriptStore.getState().markCompletionSeen("s1");
@@ -1682,7 +1686,7 @@ describe("transcript store unseenCompletion", () => {
 	it("正被查看的会话结束 → 不置未读", () => {
 		const store = useTranscriptStore.getState();
 		store.applyEvent("s1", ev("agent_start"), { isActiveViewing: true });
-		store.applyEvent("s1", ev("agent_end"), { isActiveViewing: true });
+		store.applyEvent("s1", ev("agent_settled"), { isActiveViewing: true });
 		expect(entry("s1")?.unseenCompletion).toBe(false);
 	});
 
@@ -1692,7 +1696,7 @@ describe("transcript store unseenCompletion", () => {
 		store.applyEvent("s1", ev("agent_end", { willRetry: true }), { isActiveViewing: false });
 		expect(entry("s1")?.agentActive).toBe(true);
 		expect(entry("s1")?.unseenCompletion).toBe(false);
-		store.applyEvent("s1", ev("agent_end"), { isActiveViewing: false });
+		store.applyEvent("s1", ev("agent_settled"), { isActiveViewing: false });
 		expect(entry("s1")?.unseenCompletion).toBe(true);
 
 		store.applyEvent("s1", ev("agent_start"), { isActiveViewing: false });
@@ -1702,7 +1706,7 @@ describe("transcript store unseenCompletion", () => {
 	it("markAgentActive 乐观开工清未读；失败回滚不误置", () => {
 		const store = useTranscriptStore.getState();
 		store.applyEvent("s1", ev("agent_start"), { isActiveViewing: false });
-		store.applyEvent("s1", ev("agent_end"), { isActiveViewing: false });
+		store.applyEvent("s1", ev("agent_settled"), { isActiveViewing: false });
 		expect(entry("s1")?.unseenCompletion).toBe(true);
 		useTranscriptStore.getState().markAgentActive("s1", true);
 		expect(entry("s1")?.unseenCompletion).toBe(false);
@@ -1794,5 +1798,19 @@ describe("REDUCED_EVENT_TYPES 与 reducer 分支对齐（单一事实源）", ()
 				expect(threw, type).toBe(true);
 			}
 		}
+	});
+});
+
+describe("authoritative reconnect snapshot", () => {
+	it("replays live approval once and drops obsolete requests", () => {
+		useTranscriptStore.setState({ bySession: {} });
+		const store = useTranscriptStore.getState();
+		const req = { id: "new", sessionId: "s1", title: "write", message: "approve", kind: "other" as const };
+		store.addPermission("s1", { ...req, id: "old" });
+		store.reconcilePending([{ sessionId: "s1", streaming: true, compacting: false, pendingPermissions: [req], pendingDialogs: [] }]);
+		store.addPermission("s1", req);
+		expect(useTranscriptStore.getState().bySession.s1?.pendingPermissions).toEqual([req]);
+		store.reconcilePending([]);
+		expect(useTranscriptStore.getState().bySession.s1?.pendingPermissions).toEqual([]);
 	});
 });

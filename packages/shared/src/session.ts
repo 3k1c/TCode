@@ -1,4 +1,5 @@
 import type { AgentSessionEvent as PiAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionDialogRequest } from "./extension-dialog";
 import type { SidePaneSnapshot } from "./sidepane";
 import type { SkillInvocationDisplay } from "./skill-invocation";
 import type { SubagentRunData } from "./subagent";
@@ -284,6 +285,21 @@ export interface PermissionRequest {
 }
 
 export type PermissionAnswer = "allow" | "deny" | "allowAlways" | "allowDir";
+
+export interface SessionRuntimeSnapshot {
+	sessionId: string;
+	streaming: boolean;
+	compacting: boolean;
+	stopping?: boolean;
+	busy?: boolean;
+	retrying?: boolean;
+	pendingPermissions?: PermissionRequest[];
+	pendingDialogs?: ExtensionDialogRequest[];
+}
+
+export function isRuntimeBusy(runtime: SessionRuntimeSnapshot | undefined): boolean {
+	return Boolean(runtime && (runtime.streaming || runtime.compacting || runtime.stopping || runtime.busy || runtime.retrying));
+}
 
 export interface PermissionResolved {
 	sessionId: string;

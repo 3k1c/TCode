@@ -149,6 +149,10 @@ export const zh = {
 		dir: "此目录",
 	},
 	interaction: {
+		blockedPermission: "需要权限",
+		blockedQuestion: "等待回答",
+		blockedAuth: "需要认证",
+
 		cancel: "取消",
 		submit: "提交",
 		yes: "是",
@@ -840,6 +844,7 @@ export const zh = {
 		uiStateSaveFailed: "界面设置保存失败",
 		trustFailed: "项目信任检查失败",
 		closeFailed: "关闭会话失败",
+		sessionInterrupted: "会话已不在运行。已恢复保存的历史，请确认未完成的工作后再继续。",
 		permissionModeFailed: "切换权限模式失败",
 		overflowCollapsed: "还有 {count} 条通知被折叠 · 同源重复已合并",
 		sessionCreateFailed: "创建会话失败",

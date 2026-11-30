@@ -251,29 +251,29 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 		// A reconnect can miss arbitrary in-flight Pi events. Send a complete,
 		// authoritative runtime snapshot rather than relying on timed UI polling.
 		const runtimeHandler = invokeRegistry.get(IpcChannels.getActiveSessionRuntime);
+		let requests: ExtensionDialogRequest[] | undefined;
 		if (runtimeHandler) {
-			void Promise.resolve()
-				.then(() => runtimeHandler(undefined))
-				.then((snapshot) => {
-					if (ws.readyState === ws.OPEN) {
-						ws.send(JSON.stringify({ kind: "event", channel: IpcChannels.RuntimeSnapshot, payload: snapshot }));
-					}
-				})
-				.catch((error) => console.warn("[web-bridge] runtime snapshot failed", String(error)));
-		}
-		// Requests are ephemeral UI events. Replay live dialogs after reconnect,
-		// otherwise a refreshed browser leaves the Pi tool waiting invisibly.
-		try {
-			const getPending = invokeRegistry.get(EXTENSION_DIALOG_CHANNELS.getPendingExtensionDialogs.channel);
-			const requests = getPending ? await getPending(undefined) : [];
-			if (Array.isArray(requests)) {
-				for (const request of requests as ExtensionDialogRequest[]) {
-					ws.send(JSON.stringify({
-						kind: "event",
-						channel: IpcChannels.ExtensionDialogRequest,
-						payload: request,
-					}));
+			try {
+				const result = runtimeHandler(undefined);
+				const snapshot = result instanceof Promise ? await result : result;
+				if (ws.readyState !== ws.OPEN) return;
+				ws.send(JSON.stringify({ kind: "event", channel: IpcChannels.RuntimeSnapshot, payload: snapshot }));
+				if (Array.isArray(snapshot) && snapshot.every((entry) => Array.isArray(entry.pendingDialogs))) {
+					requests = snapshot.flatMap((entry) => entry.pendingDialogs);
 				}
+			} catch (error) {
+				console.warn("[web-bridge] runtime snapshot failed", String(error));
+			}
+		}
+		try {
+			if (!requests) {
+				const getPending = invokeRegistry.get(EXTENSION_DIALOG_CHANNELS.getPendingExtensionDialogs.channel);
+				const pending = getPending ? await getPending(undefined) : [];
+				requests = Array.isArray(pending) ? pending : [];
+			}
+			if (ws.readyState !== ws.OPEN) return;
+			for (const request of requests) {
+				ws.send(JSON.stringify({ kind: "event", channel: IpcChannels.ExtensionDialogRequest, payload: request }));
 			}
 		} catch (error) {
 			console.warn("Could not replay pending extension dialogs", error);

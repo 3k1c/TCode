@@ -1,9 +1,13 @@
+export type BlockedKind = "permission" | "question" | "auth";
+
 export type ExtensionDialogKind = "select" | "input" | "editor" | "confirm" | "form";
 
 export interface ExtensionDialogRequest {
 	id: string;
 	sessionId: string;
 	kind: ExtensionDialogKind;
+	/** Presentation only; never grants authority. */
+	blockedKind?: BlockedKind;
 
 	title: string;
 

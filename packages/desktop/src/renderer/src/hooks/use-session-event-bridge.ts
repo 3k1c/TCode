@@ -1,4 +1,4 @@
-import { messagesToUIMessages, type SessionEvent, type TrustRequest } from "@tcode/shared";
+import { messagesToUIMessages, type SessionEvent, type SessionRuntimeSnapshot, type TrustRequest } from "@tcode/shared";
 import { useEffect } from "react";
 import { getPi } from "../api";
 import { missedSessionCompletion } from "../lib/session-runtime-reconcile";
@@ -7,7 +7,7 @@ import { EventConflator } from "../stores/event-conflator";
 import { useProjectsStore } from "../stores/projects";
 import { finishSessionHistory, retrySessionHistory } from "../stores/session-history";
 import { useSessionsStore } from "../stores/sessions";
-import { pushExtensionToast } from "../stores/toasts";
+import { pushExtensionToast, pushToast } from "../stores/toasts";
 import { useTranscriptStore } from "../stores/transcript";
 import { runtimeReconcileAction } from "./runtime-reconcile";
 
@@ -19,7 +19,7 @@ export function useSessionEventBridge({
 	useEffect(() => {
 		const pi = getPi();
 		const recovering = new Set<string>();
-		const reconcile = (snapshot?: { sessionId: string; streaming: boolean; compacting: boolean; stopping?: boolean }[]) => {
+		const reconcile = (snapshot?: SessionRuntimeSnapshot[]) => {
 			const sessionId = useSessionsStore.getState().activeSessionId;
 			if (!sessionId || recovering.has(sessionId)) return;
 			const local = useTranscriptStore.getState().bySession[sessionId];
@@ -41,7 +41,9 @@ export function useSessionEventBridge({
 						}
 						return;
 					}
-					const history = await pi.getSessionMessages({ sessionId });
+					const wasMissing = !runtime.some((entry) => entry.sessionId === sessionId);
+				const history = await pi.getSessionMessages({ sessionId });
+				const permissionMode = await pi.getPermissionMode({ sessionId });
 					const after = useTranscriptStore.getState().bySession[sessionId];
 					if (before !== after || useSessionsStore.getState().activeSessionId !== sessionId) return;
 					const latest = await pi.getActiveSessionRuntime();
@@ -49,6 +51,13 @@ export function useSessionEventBridge({
 					if (useTranscriptStore.getState().bySession[sessionId] !== after) return;
 					useTranscriptStore.getState().loadHistory(sessionId, messagesToUIMessages(history));
 					finishSessionHistory(sessionId);
+				useSessionsStore.setState((state) => {
+					const modes = { ...state.permissionModes };
+					if (permissionMode === "default") delete modes[sessionId];
+					else modes[sessionId] = permissionMode;
+					return { permissionModes: modes };
+				});
+				if (wasMissing) pushToast("warning", "toast.sessionInterrupted");
 				} catch (error) {
 					console.warn("Failed to reconcile session runtime", error);
 				} finally {
@@ -58,7 +67,10 @@ export function useSessionEventBridge({
 		};
 		// The server pushes a full snapshot on every WebSocket reconnection.
 		// Recheck when the active Session changes or the phone becomes visible.
-		const offSnapshot = pi.onRuntimeSnapshot?.((snapshot) => reconcile(snapshot));
+		const offSnapshot = pi.onRuntimeSnapshot?.((snapshot) => {
+			useTranscriptStore.getState().reconcilePending(snapshot);
+			reconcile(snapshot);
+		});
 		const offSessionSwitch = useSessionsStore.subscribe((state, previous) => {
 			if (state.activeSessionId !== previous.activeSessionId) reconcile();
 		});

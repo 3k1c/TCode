@@ -212,12 +212,10 @@ describe("sessionPermissionModes 持久化（D7）", () => {
 		useUiPreferencesStore.setState({ sessionPermissionModes: {} });
 	});
 
-	it("非 default 写入并落盘；同值短路不重复写盘", () => {
+	it("权限仅更新本地镜像", () => {
 		useUiPreferencesStore.getState().rememberPermissionMode("s1", "fullAccess");
 		expect(useUiPreferencesStore.getState().sessionPermissionModes).toEqual({ s1: "fullAccess" });
-		expect(piMock.saveUiState).toHaveBeenLastCalledWith({
-			state: { sessionPermissionModes: { s1: "fullAccess" } },
-		});
+		expect(piMock.saveUiState).not.toHaveBeenCalled();
 		const calls = piMock.saveUiState.mock.calls.length;
 		useUiPreferencesStore.getState().rememberPermissionMode("s1", "fullAccess");
 		expect(piMock.saveUiState.mock.calls.length).toBe(calls);

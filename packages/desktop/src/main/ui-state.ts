@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createLogger, JsonStore } from "@tcode/backend";
 import type {
 	PermissionMode,
@@ -68,8 +70,11 @@ function permissionModeMap(value: unknown): Record<string, PermissionMode> {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
 	const out: Record<string, PermissionMode> = {};
 	for (const [sessionId, mode] of Object.entries(value as Record<string, unknown>)) {
-		if (sessionId === "") continue;
-		if (mode === "fullAccess") out[sessionId] = mode;
+		if (sessionId === "" || mode === "default") continue;
+		Object.defineProperty(out, sessionId, {
+			value: mode === "fullAccess" ? "fullAccess" : "viewOnly",
+			enumerable: true, writable: true, configurable: true,
+		});
 	}
 	return out;
 }
@@ -238,12 +243,55 @@ export async function loadUiState(): Promise<UiState | null> {
 	return { ...normalize(parsed), sidebarWidth: SIDEBAR_DEFAULT_WIDTH_PX };
 }
 
+/** Refuse to broaden malformed persisted permissions via general preferences. */
+function assertWritablePermissionState(draft: UiStateFileShape | null): void {
+	if ((draft === null && existsSync(uiStateFilePath())) ||
+		(draft !== null && (typeof draft !== "object" || Array.isArray(draft)))) {
+		throw new Error("Invalid UI state; refusing to overwrite session permissions");
+	}
+	const modes = draft?.sessionPermissionModes;
+	if (modes !== undefined && (!modes || typeof modes !== "object" || Array.isArray(modes))) {
+		throw new Error("Invalid session permission map; refusing to overwrite it");
+	}
+}
+
 export async function saveUiState(patch: Partial<UiState>): Promise<void> {
 	try {
-		await uiStateStore().update((draft) => normalize({ ...(draft ?? {}), ...patch }));
+		await uiStateStore().update((draft) => {
+			assertWritablePermissionState(draft);
+			return normalize({ ...(draft ?? {}), ...patch });
+		});
 		uiStateSavedListener?.(patch);
 	} catch (err) {
 		log.error("ui-state save failed", err);
 		throw err;
 	}
+}
+
+export async function loadSessionPermissionMode(sessionId: string): Promise<PermissionMode> {
+	try {
+		const raw = JSON.parse(await readFile(uiStateFilePath(), "utf8")) as UiStateFileShape;
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "viewOnly";
+		const modes = raw.sessionPermissionModes;
+		if (modes === undefined) return "default";
+		if (!modes || typeof modes !== "object" || Array.isArray(modes)) return "viewOnly";
+		if (!Object.hasOwn(modes, sessionId)) return "default";
+		const mode = modes[sessionId];
+		return mode === "default" || mode === "viewOnly" || mode === "fullAccess" ? mode : "viewOnly";
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "default";
+		log.warn("Cannot restore session permission mode; using viewOnly", sessionId);
+		return "viewOnly";
+	}
+}
+
+export async function saveSessionPermissionMode(sessionId: string, mode: PermissionMode): Promise<void> {
+	const saved = await uiStateStore().update((draft) => {
+		assertWritablePermissionState(draft);
+		const modes = permissionModeMap(draft?.sessionPermissionModes);
+		if (mode === "default") delete modes[sessionId];
+		else Object.defineProperty(modes, sessionId, { value: mode, enumerable: true, writable: true, configurable: true });
+		return normalize({ ...(draft ?? {}), sessionPermissionModes: modes });
+	});
+	uiStateSavedListener?.({ sessionPermissionModes: saved?.sessionPermissionModes ?? {} });
 }

@@ -613,6 +613,8 @@ export function reduceEvent(state: SessionTranscriptState, event: SessionEvent):
 		case "auto_retry_start":
 			return {
 				...state,
+				agentActive: true,
+				phase: "streaming",
 				retrying: { attempt: event.attempt, maxAttempts: event.maxAttempts, delayMs: event.delayMs },
 			};
 		case "auto_retry_end":
@@ -632,9 +634,8 @@ export function reduceEvent(state: SessionTranscriptState, event: SessionEvent):
 				...state,
 				phase: event.willRetry ? "streaming" : "idle",
 
-				agentActive: event.willRetry ? state.agentActive : false,
-
-				...(event.willRetry ? {} : { runEndedAt: Date.now() }),
+				// Only agent_settled is terminal for the entire Pi run.
+				agentActive: state.agentActive,
 			});
 
 			if (final.pendingLlmError && !event.willRetry) return commitLlmErrorCard(final, final.pendingLlmError);

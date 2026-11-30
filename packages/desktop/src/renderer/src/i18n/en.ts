@@ -147,6 +147,10 @@ export const en: Messages = {
 		dir: "This dir",
 	},
 	interaction: {
+		blockedPermission: "Permission required",
+		blockedQuestion: "Question",
+		blockedAuth: "Authentication required",
+
 		cancel: "Cancel",
 		submit: "Submit",
 		yes: "Yes",
@@ -869,6 +873,7 @@ export const en: Messages = {
 		uiStateSaveFailed: "Failed to save UI state",
 		trustFailed: "Failed to check project trust",
 		closeFailed: "Failed to close session",
+		sessionInterrupted: "Session was no longer running. Restored saved history; verify incomplete work before sending again.",
 		permissionModeFailed: "Failed to switch permission mode",
 		overflowCollapsed: "{count} more collapsed · duplicates merged",
 		sessionCreateFailed: "Failed to create session",

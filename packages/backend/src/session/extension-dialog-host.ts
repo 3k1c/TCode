@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type {
+	BlockedKind,
 	ExtensionDialogKind,
 	ExtensionDialogQuestion,
 	ExtensionDialogRequest,
@@ -23,6 +25,7 @@ export interface ExtensionDialogFields {
 export interface ExtensionDialogOpts {
 	signal?: AbortSignal;
 	timeout?: number;
+	blockedKind?: BlockedKind;
 }
 
 const CANCEL_VALUE: Record<ExtensionDialogKind, string | boolean | undefined> = {
@@ -46,7 +49,6 @@ interface PendingEntry {
 export class ExtensionDialogHost {
 	private readonly pending = new Map<string, PendingEntry>();
 	private sessionId = "";
-	private seq = 0;
 
 	constructor(
 		private readonly listeners: {
@@ -64,11 +66,13 @@ export class ExtensionDialogHost {
 		fields: ExtensionDialogFields,
 		opts?: ExtensionDialogOpts,
 	): Promise<string | boolean | string[] | undefined> {
-		const id = `dlg-${this.sessionId}-${this.seq++}`;
+		const id = `dlg-${this.sessionId}-${randomUUID()}`;
 		const request: ExtensionDialogRequest = {
 			id,
 			sessionId: this.sessionId,
-			kind,
+		kind,
+			blockedKind: opts?.blockedKind === "permission" || opts?.blockedKind === "question" || opts?.blockedKind === "auth"
+				? opts.blockedKind : opts?.blockedKind !== undefined ? "question" : kind === "confirm" ? "permission" : "question",
 			title: fields.title,
 			...(fields.message !== undefined ? { message: fields.message } : {}),
 			...(fields.options !== undefined ? { options: fields.options } : {}),
@@ -132,6 +136,10 @@ export class ExtensionDialogHost {
 					: CANCEL_VALUE[entry.request.kind],
 			);
 		}
+	}
+
+	cancelPending(): void {
+		for (const id of [...this.pending.keys()]) this.settle(id, "aborted");
 	}
 
 	dispose(): void {

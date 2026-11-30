@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PermissionAnswer, PermissionRequest, PermissionRequestKind } from "@tcode/shared";
 
 export type PermissionResponder = (req: PermissionRequest) => void;
@@ -7,8 +8,6 @@ export interface PermissionRequestMeta {
 
 	suggestDir?: string;
 }
-
-let nextId = 0;
 
 export class PermissionGate {
 	private readonly pending = new Map<
@@ -30,7 +29,7 @@ export class PermissionGate {
 		if (this.alwaysAllowed.has(title)) {
 			return Promise.resolve(true);
 		}
-		const id = `perm-${this.sessionId}-${nextId++}`;
+		const id = `perm-${this.sessionId}-${randomUUID()}`;
 		return new Promise<boolean>((resolve) => {
 			this.pending.set(id, { resolve, message, meta });
 			this.titles.set(id, title);
@@ -77,9 +76,13 @@ export class PermissionGate {
 		entry.resolve(answer === "allow" || answer === "allowAlways" || answer === "allowDir");
 	}
 
+	cancelPending(): string[] {
+		const ids = [...this.pending.keys()];
+		for (const id of ids) this.respond(id, "deny");
+		return ids;
+	}
+
 	dispose(): void {
-		for (const { resolve } of this.pending.values()) resolve(false);
-		this.pending.clear();
-		this.titles.clear();
+		this.cancelPending();
 	}
 }
