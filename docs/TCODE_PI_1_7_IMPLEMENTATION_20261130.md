@@ -53,3 +53,5 @@ node packages/headless/scripts/smoke-pi-recovery.mjs
 ```
 候選 CI 使用 Node 22，不發行。確認通過才允許推送 headless-nas，觸發原有正式發行流程。
 Windows/NAS 使用隔離資料副本確認歷史、停止、批准與重連；保留正式版和資料備份，勿直接將新版使用過的資料降級。
+
+CI Runner 固定為 Ubuntu 24.04：正式發行 #23 的實際日誌顯示 ubuntu-latest 已切換至 26.04，Playwright 1.58.2 無法安裝 Chromium。固定已支援的 Runner，保留所有瀏覽器驗收與發行安全掃描。
