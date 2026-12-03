@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyMarkdownLink } from "./markdown-link";
+import { classifyMarkdownLink, hasArtifactLink } from "./markdown-link";
 
 describe("classifyMarkdownLink", () => {
 	it("会话相对文件与绝对文件交给文件桥，而非 app 页面导航", () => {
@@ -26,5 +26,14 @@ describe("classifyMarkdownLink", () => {
 		for (const url of ["//example.com", "javascript:alert(1)", "mailto:a@b.com", "data:text/html,x", ""]) {
 			expect(classifyMarkdownLink(url)).toEqual({ kind: "unsupported" });
 		}
+	});
+});
+
+describe("hasArtifactLink", () => {
+	it("recognizes downloadable files without keeping a progress URL visible", () => {
+		expect(hasArtifactLink("[download](output.mp4)")).toBe(true);
+		expect(hasArtifactLink("![image](<D:/Project/some image.png>)")).toBe(true);
+		expect(hasArtifactLink("Ready at http://127.0.0.1:8189")).toBe(false);
+		expect(hasArtifactLink("[ComfyUI](http://127.0.0.1:8189)")).toBe(false);
 	});
 });

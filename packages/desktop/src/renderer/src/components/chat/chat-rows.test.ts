@@ -374,3 +374,39 @@ describe("turnDiff chip 行（桌面路径）", () => {
 		expect(rows.some((r) => r.kind === "turnDiff")).toBe(false);
 	});
 });
+
+describe("result-only chat", () => {
+	const opts = { collapseIntermediateText: true, preserveAssistantText: (text: string) => text.includes("[download]") };
+	const user = { kind: "user", id: "u", text: "Generate a video", images: [], timestamp: 1 } as UIMessage;
+
+	it("folds all non-final narration, retains the final answer and previous turns", () => {
+		const first = assistant("I will generate a video", { tools: [tool("read")] });
+		const second = assistant("Generation started", { tools: [tool("bash")] });
+		const final = assistant("[download](out.mp4)");
+		const result = buildChatRows({ ...emptyTranscript(), messages: [user, first, second, final] }, "s", 2, opts);
+		expect(kinds(result)).toEqual(["message", "metaGroup", "message"]);
+		expect(result[1]).toMatchObject({ kind: "metaGroup", items: [{ commentary: "I will generate a video" }, { commentary: "Generation started" }] });
+		expect(result[2]).toMatchObject({ kind: "message", message: final, showActions: true });
+		const next = { ...user, id: "u2" };
+		const active = buildChatRows({ ...emptyTranscript(), agentActive: true, messages: [user, first, second, final, next], streaming: streaming({ text: "Preparing" }) }, "s", 3, opts);
+		expect(active.filter(r => r.kind === "message").map(r => r.message.id)).toEqual([user.id, final.id, next.id]);
+	});
+
+	it("never flashes a streaming preamble, keeps progress expandable, then releases the answer", () => {
+		const preamble = streaming({ text: "I will start now", tools: [] });
+		const active = buildChatRows({ ...emptyTranscript(), messages: [user], agentActive: true, streaming: preamble }, "s", 3, opts);
+		expect(kinds(active)).toEqual(["message", "metaGroup"]);
+		expect(active[1]).toMatchObject({ working: true, endImmediately: false, items: [{ commentary: "I will start now" }] });
+		const answer = assistant("Which image should I use?");
+		const settled = buildChatRows({ ...emptyTranscript(), messages: [user, answer] }, "s", 3, opts);
+		expect(settled[1]).toMatchObject({ kind: "message", message: answer, showActions: true });
+	});
+
+	it("preserves an early deliverable, error cards and final text", () => {
+		const output = assistant("[download](first.png)");
+		const error = { kind: "error", id: "e", text: "Tool failed", error: {}, timestamp: 3 } as unknown as UIMessage;
+		const final = assistant("The other file was not generated.");
+		const result = buildChatRows({ ...emptyTranscript(), messages: [user, output, error, final] }, "s", 4, opts);
+		expect(result.filter(r => r.kind === "message").map(r => r.message.id)).toEqual([user.id, output.id, error.id, final.id]);
+	});
+});

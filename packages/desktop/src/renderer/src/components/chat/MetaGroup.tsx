@@ -106,7 +106,7 @@ export const MetaGroup = memo(function MetaGroup({
 	subagentCount?: number;
 }) {
 	const t = useT();
-	const count = items.reduce((n, item) => n + (item.thinking ? 1 : 0) + item.tools.length, 0);
+	const count = items.reduce((n, item) => n + (item.thinking ? 1 : 0) + (item.commentary ? 1 : 0) + item.tools.length, 0);
 
 	const dots = useMemo(() => dotsFromItems(items), [items]);
 
@@ -139,6 +139,11 @@ export const MetaGroup = memo(function MetaGroup({
 				<ThinkingRow key={`thinking-${i}`} thinking={item.thinking} streaming={working} />
 			) : null,
 
+			item.commentary ? (
+				<div key={`commentary-${i}`} className="border-border border-l py-1 pl-3 text-[13px] leading-relaxed whitespace-pre-wrap break-words text-ink-dim select-text">
+					{item.commentary}
+				</div>
+			) : null,
 			...item.tools.map((tool) => {
 				const parent = ptcParentIdOf(tool);
 				if (parent !== null && ids.has(parent)) return null;
@@ -204,7 +209,8 @@ export const MetaGroup = memo(function MetaGroup({
 	const { labelRef, wrapRef: tickerWrapRef } = useSweepHighlight(shownWorking, liveKey);
 
 	const hasShowImage = items.some((item) => item.tools.some((tool) => tool.name === "show_image"));
-	const showWrapper = count >= 2 || shownWorking || subagentCount > 0 || hasShowImage;
+	const hasCommentary = items.some((item) => Boolean(item.commentary));
+	const showWrapper = count >= 2 || shownWorking || subagentCount > 0 || hasShowImage || hasCommentary;
 
 	const dotsOnSecondRow = shownWorking && dots.length > DOTS_PER_ROW;
 	if (!showWrapper) {

@@ -4,6 +4,15 @@ export type MarkdownLink =
 	| { kind: "anchor" }
 	| { kind: "unsupported" };
 
+/** Retain downloadable deliverables in result-only chat even when emitted before the last round. */
+export function hasArtifactLink(text: string): boolean {
+	for (const match of text.matchAll(/\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\n)]+?))\s*\)/g)) {
+		const target = (match[1] ?? match[2] ?? "").trim();
+		if (classifyMarkdownLink(target).kind === "file") return true;
+	}
+	return false;
+}
+
 export function classifyMarkdownLink(href: string): MarkdownLink {
 	const target = href.trim();
 	if (!target) return { kind: "unsupported" };

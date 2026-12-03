@@ -667,7 +667,7 @@ export class WebBridgeService {
                         const sessions = await invokeRegistry.get(IpcChannels.listAllSessions)?.(undefined) as SessionMeta[] | undefined;
                         const session = sessions?.find(s => s.sessionId === sessionId);
                         if (!session || !target) throw new Error("Unknown session");
-                        await sendWebArtifact(res, session.cwd, sessionId, target, url.searchParams.get("preview") === "1", url.searchParams.get("thumb") === "1", url.searchParams.get("meta") === "1", join(app.getPath("userData"), "uploads"));
+                        await sendWebArtifact(res, session.cwd, sessionId, target, url.searchParams.get("preview") === "1", url.searchParams.get("thumb") === "1", url.searchParams.get("meta") === "1", join(app.getPath("userData"), "uploads"), req.headers.range);
                     } catch {
                         if (!res.headersSent) res.writeHead(404, { "cache-control": "no-store" }).end("File unavailable");
                     }

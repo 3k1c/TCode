@@ -16,6 +16,7 @@ import { UI_SLOTS } from "../../plugins/slots";
 import { useSessionsStore } from "../../stores/sessions";
 import { selectTranscript, useTranscriptStore } from "../../stores/transcript";
 import { MessageItem } from "./MessageItem";
+import { hasArtifactLink } from "./markdown-link";
 import { MetaGroup } from "./MetaGroup";
 import {
 	clampWindowStart,
@@ -135,6 +136,8 @@ export function MessageList({ sessionId }: { sessionId?: string | null }) {
 					turnChanges,
 					turnTimings,
 					enteringTurn,
+					collapseIntermediateText: true,
+					preserveAssistantText: hasArtifactLink,
 				},
 			),
 		[
