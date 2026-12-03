@@ -30,6 +30,7 @@ function streaming(overrides: Partial<StreamingState>): StreamingState {
 	return {
 		id: "stream-1",
 		startedAt: 1,
+		insertAt: Number.MAX_SAFE_INTEGER,
 		text: "",
 		thinking: "",
 		tools: [],
@@ -118,7 +119,7 @@ describe("buildChatRows", () => {
 				{ kind: "user", id: "u1", text: "问", images: [], timestamp: 100 } as UIMessage,
 				{ kind: "agent", id: "g1", text: "我来看", agent: "Explore", timestamp: 300 } as UIMessage,
 			],
-			streaming: streaming({ text: "我先派 Explore 去看看…", startedAt: 200 }),
+			streaming: streaming({ text: "我先派 Explore 去看看…", startedAt: 200, insertAt: 1 }),
 		};
 		const rows = buildChatRows(t, "s1");
 		const idxMain = rows.findIndex(

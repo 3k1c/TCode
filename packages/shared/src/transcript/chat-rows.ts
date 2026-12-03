@@ -201,14 +201,12 @@ export function buildChatRows(
 	}
 
 	let streamingInsertAt = rows.length;
-	if (streaming) {
-		for (let i = 0; i < rows.length; i++) {
-			const row = rows[i];
-			if (row && row.kind === "message" && row.message.timestamp > streaming.startedAt) {
-				streamingInsertAt = i;
-				break;
-			}
-		}
+	if (streaming && streaming.insertAt < transcript.messages.length) {
+		// Match the same sequence boundary used when the answer is finalized.
+		// Subsequent agent/system/user rows must not jump ahead of the live answer.
+		const followingIds = new Set(transcript.messages.slice(streaming.insertAt).map((message) => message.id));
+		const index = rows.findIndex((row) => row.kind === "message" && followingIds.has(row.message.id));
+		if (index >= 0) streamingInsertAt = index;
 	}
 	const streamingBlockStart = rows.length;
 	if (streaming) {

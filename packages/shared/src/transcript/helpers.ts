@@ -16,10 +16,11 @@ export function newSubagentKey(): string {
 	return `s${nextSubagentKey++}`;
 }
 
-export function emptyStreaming(): StreamingState {
+export function emptyStreaming(insertAt: number): StreamingState {
 	return {
 		id: newMessageId(),
 		startedAt: Date.now(),
+		insertAt,
 		text: "",
 		thinking: "",
 		tools: [],

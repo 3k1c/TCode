@@ -164,16 +164,16 @@ function applyAssistantMessageUpdate(streaming: StreamingState, e: AssistantStre
 	}
 }
 
-function insertByTime(messages: UIMessage[], group: UIMessage[], at: number): UIMessage[] {
+// The server and browser clocks may disagree. Preserve causal event order instead.
+function insertStreamingGroup(messages: UIMessage[], group: UIMessage[], insertAt: number): UIMessage[] {
 	if (group.length === 0) return messages;
-	let idx = messages.length;
-	while (idx > 0) {
-		const prev = messages[idx - 1];
-		if (prev && typeof prev.timestamp === "number" && prev.timestamp > at) idx -= 1;
-		else break;
-	}
-	if (idx === messages.length) return [...messages, ...group];
+	const idx = Math.max(0, Math.min(insertAt, messages.length));
 	return [...messages.slice(0, idx), ...group, ...messages.slice(idx)];
+}
+
+function isEmptyStream(streaming: StreamingState): boolean {
+	return !streaming.text && !streaming.thinking && !streaming.tools.length &&
+		!streaming.pendingImages.length && !streaming.subagentRuns.length && !streaming.activity.length;
 }
 
 function finalizeStreaming(state: SessionTranscriptState): SessionTranscriptState {
@@ -203,7 +203,7 @@ function finalizeStreaming(state: SessionTranscriptState): SessionTranscriptStat
 	const hasContent = streaming.text.length > 0 || streaming.thinking.length > 0 || streaming.tools.length > 0;
 	if (!hasContent) {
 		return images.length > 0 || subagents.length > 0
-			? { ...state, messages: insertByTime(messages, [...subagents, ...images], at), streaming: null }
+			? { ...state, messages: insertStreamingGroup(messages, [...subagents, ...images], streaming.insertAt), streaming: null }
 			: { ...state, streaming: null };
 	}
 
@@ -235,7 +235,7 @@ function finalizeStreaming(state: SessionTranscriptState): SessionTranscriptStat
 	}
 	return {
 		...state,
-		messages: insertByTime(messages, [...assistantMessages, ...subagents, ...images], at),
+		messages: insertStreamingGroup(messages, [...assistantMessages, ...subagents, ...images], streaming.insertAt),
 		streaming: null,
 	};
 }
@@ -341,7 +341,7 @@ export function reduceEvent(state: SessionTranscriptState, event: SessionEvent):
 				...state,
 				phase: "streaming",
 				agentActive: true,
-				streaming: emptyStreaming(),
+				streaming: emptyStreaming(state.messages.length),
 
 				runEndedAt: undefined,
 			};
@@ -349,14 +349,20 @@ export function reduceEvent(state: SessionTranscriptState, event: SessionEvent):
 			return {
 				...state,
 				phase: "streaming",
-				streaming: emptyStreaming(),
+				streaming: emptyStreaming(state.messages.length),
 			};
 		}
 		case "message_start": {
-			if (event.message.role === "assistant" && !state.streaming) {
-				state = {
+			if (event.message.role === "assistant") {
+				const streaming = state.streaming;
+				if (streaming && !isEmptyStream(streaming)) return state;
+				return {
 					...state,
-					streaming: emptyStreaming(),
+					streaming: {
+						...(streaming ?? emptyStreaming(state.messages.length)),
+						insertAt: state.messages.length,
+						startedAt: event.message.timestamp ?? streaming?.startedAt ?? Date.now(),
+					},
 				};
 			}
 			if (event.message.role !== "user") return state;
@@ -379,6 +385,10 @@ export function reduceEvent(state: SessionTranscriptState, event: SessionEvent):
 				: [];
 			return {
 				...state,
+				// Pi can emit agent/turn_start before the user's message_start.
+				streaming: state.streaming && isEmptyStream(state.streaming)
+					? { ...state.streaming, insertAt: state.messages.length + 1 }
+					: state.streaming,
 				messages: [
 					...state.messages,
 					{

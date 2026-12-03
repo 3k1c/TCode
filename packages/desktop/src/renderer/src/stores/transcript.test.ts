@@ -1,5 +1,5 @@
 import type { AgentSessionEvent, ExtensionDialogRequest, SessionEvent } from "@tcode/shared";
-import { emptyTranscript, messagesToUIMessages, REDUCED_EVENT_TYPES, reduceEvent } from "@tcode/shared";
+import { buildChatRows, emptyTranscript, messagesToUIMessages, REDUCED_EVENT_TYPES, reduceEvent } from "@tcode/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useTranscriptStore } from "./transcript";
 
@@ -11,6 +11,39 @@ const canonicalSkill = (args?: string) =>
 	`<skill name="mindmap" location="/tmp/skills/mindmap/SKILL.md">\nReferences are relative to /tmp/skills/mindmap.\n\n# Mind map\n\nBody\n</skill>${args ? `\n\n${args}` : ""}`;
 
 describe("transcript reducer", () => {
+	it("keeps the question before the live and committed answer with clock skew", () => {
+		const future = Date.now() + 60_000;
+		let state = reduceEvent(emptyTranscript(), ev("agent_start"));
+		state = reduceEvent(state, ev("turn_start"));
+		state = reduceEvent(state, ev("message_start", { message: { role: "user", content: "question", timestamp: future } }));
+		state = reduceEvent(state, ev("message_start", { message: { role: "assistant", content: [], timestamp: future + 1 } }));
+		state = reduceEvent(state, ev("message_update", {
+			assistantMessageEvent: { type: "text_delta", delta: "answer", contentIndex: 0 },
+		}));
+		state = reduceEvent(state, {
+			type: "agent_say", id: "side", agent: "helper", text: "side message", at: future - 120_000,
+		} as SessionEvent);
+		const live = buildChatRows(state, "clock-skew").filter((row) => row.kind === "message");
+		expect(live.map((row) => row.message.kind)).toEqual(["user", "assistant", "agent"]);
+		state = reduceEvent(state, ev("turn_end"));
+		expect(state.messages.map((message) => message.kind)).toEqual(["user", "assistant", "agent"]);
+		expect(state.messages[0]?.timestamp).toBe(future);
+	});
+
+	it("anchors a user message received after turn_start even without assistant message_start", () => {
+		const future = Date.now() + 60_000;
+		let state = reduceEvent(emptyTranscript(), ev("agent_start"));
+		state = reduceEvent(state, ev("turn_start"));
+		state = reduceEvent(state, ev("message_start", { message: { role: "user", content: "question", timestamp: future } }));
+		state = reduceEvent(state, ev("message_update", {
+			assistantMessageEvent: { type: "text_delta", delta: "answer", contentIndex: 0 },
+		}));
+		expect(buildChatRows(state, "fallback").filter((row) => row.kind === "message").map((row) => row.message.kind))
+			.toEqual(["user", "assistant"]);
+		state = reduceEvent(state, ev("turn_end"));
+		expect(state.messages.map((message) => message.kind)).toEqual(["user", "assistant"]);
+	});
+
 	it("agent_say 落一条「群聊发言」消息（自动旁白，按到达顺序进对话流）", () => {
 		const state = reduceEvent(emptyTranscript(), {
 			type: "agent_say",

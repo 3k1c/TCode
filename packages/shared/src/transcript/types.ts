@@ -129,6 +129,8 @@ export interface StreamingState {
 	id: string;
 
 	startedAt: number;
+	/** Position in the committed message sequence when this assistant round began. */
+	insertAt: number;
 	text: string;
 	thinking: string;
 	tools: UIToolCall[];
