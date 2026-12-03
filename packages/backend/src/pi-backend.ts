@@ -444,7 +444,8 @@ export class PiBackend {
 			trustStore: this.trustStore,
 			ask: (dir, opts) => this.trustGate.ask(dir, opts),
 			canAsk: () => this.trustEmitter.size > 0,
-			buildExtensions: (cwd, confirm, modeRef) => this.buildExtensionFactories(cwd, confirm, modeRef),
+			buildExtensions: (cwd, confirm, modeRef, getSkillFiles) =>
+				this.buildExtensionFactories(cwd, confirm, modeRef, getSkillFiles),
 			projectTrust: options.projectTrust,
 			desktopIntegration: options.desktopIntegration,
 
@@ -520,12 +521,14 @@ export class PiBackend {
 		cwd: string,
 		confirm: PermissionConfirm | undefined,
 		modeRef?: PermissionModeRef,
+		getSkillFiles?: () => readonly string[],
 	): InlineExtension[] {
 		const factories: InlineExtension[] = [];
 
 		const permissionOptions = {
 			projectRoot: cwd,
 			confirm,
+			getSkillFiles,
 			getMode: () => modeRef?.current ?? "default",
 		};
 		const evaluator =

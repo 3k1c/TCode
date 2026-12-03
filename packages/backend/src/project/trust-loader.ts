@@ -10,6 +10,7 @@ export type ExtensionFactoryBuilder = (
 	cwd: string,
 	confirm: PermissionConfirm | undefined,
 	modeRef?: PermissionModeRef,
+	getSkillFiles?: () => readonly string[],
 ) => InlineExtension[];
 
 export class ProjectResourceLoader {
@@ -51,7 +52,7 @@ export class ProjectResourceLoader {
 		const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
 
 		await this.deps.warmSkillPrefs?.();
-		const resourceLoader = new DefaultResourceLoader({
+		const resourceLoader: DefaultResourceLoader = new DefaultResourceLoader({
 			cwd,
 			agentDir,
 			settingsManager,
@@ -60,7 +61,9 @@ export class ProjectResourceLoader {
                 // Keep these as genuine built-ins so Pi's settings control their activation.
                 { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
                 { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
-                ...this.deps.buildExtensions(cwd, options?.confirm, options?.modeRef),
+                ...this.deps.buildExtensions(cwd, options?.confirm, options?.modeRef, () =>
+                    resourceLoader.getSkills().skills.map((skill) => skill.filePath),
+                ),
             ],
 			...(this.deps.getDisabledSkills
 				? {
@@ -80,10 +83,11 @@ export class ProjectResourceLoader {
 				: {}),
 			...(this.deps.desktopIntegration
 				? {
-						appendSystemPrompt:
-							typeof this.deps.desktopIntegration.appendSystemPrompt === "function"
-								? this.deps.desktopIntegration.appendSystemPrompt()
-								: this.deps.desktopIntegration.appendSystemPrompt,
+						// Compose with Pi's discovered APPEND_SYSTEM.md instead of replacing it.
+						appendSystemPromptOverride: (base) => {
+							const prompt = this.deps.desktopIntegration?.appendSystemPrompt;
+							return [...(typeof prompt === "function" ? prompt() : (prompt ?? [])), ...base];
+						},
 						additionalSkillPaths: this.deps.desktopIntegration.additionalSkillPaths,
 					}
 				: {}),

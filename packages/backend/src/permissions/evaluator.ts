@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import type { PermissionMode } from "@tcode/shared";
 import { createLogger } from "../log";
 import { createWorkspacesLoader, suggestRootCandidate } from "../project/workspace-store";
@@ -35,6 +36,9 @@ export interface PermissionGateOptions {
 
 	getMode?: () => PermissionMode;
 
+	/** Absolute paths of skills actually loaded for this session. */
+	getSkillFiles?: () => readonly string[];
+
 	evaluator?: PermissionEvaluator;
 }
 
@@ -53,6 +57,32 @@ export type PermissionEvaluationResult = { verdict: "allow" } | { verdict: "bloc
 
 export interface PermissionEvaluator {
 	evaluate(input: PermissionEvaluationInput): Promise<PermissionEvaluationResult>;
+}
+
+// A loaded skill's instructions and bundled files are read-only resources, not workspace roots.
+// Resolve links before checking containment so a skill cannot expose unrelated files via a junction.
+function isLoadedSkillResource(target: string, skillFiles: readonly string[]): boolean {
+	try {
+		const actual = realpathSync(target);
+		if (!statSync(actual).isFile()) return false;
+		return skillFiles.some((file) => {
+			try {
+				const manifest = realpathSync(file);
+				if (relative(manifest, actual) === "") return true;
+				if (basename(file).toLowerCase() !== "skill.md") return false;
+				const root = realpathSync(dirname(file));
+				const within = (path: string) => {
+					const rel = relative(root, path);
+					return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+				};
+				return within(manifest) && within(actual);
+			} catch {
+				return false;
+			}
+		});
+	} catch {
+		return false;
+	}
 }
 
 export function createPermissionEvaluator(
@@ -138,10 +168,12 @@ export function createPermissionEvaluator(
 					}
 				} else if (projectRoot && abs !== null) {
 					const roots = [projectRoot, ...(loadWorkspaces().projects[projectRoot]?.roots ?? [])];
-					const inside = roots.some((root) => {
+					const insideWorkspace = roots.some((root) => {
 						const rel = relative(root, abs);
 						return !rel.startsWith("..") && !isAbsolute(rel);
 					});
+					const inside = insideWorkspace ||
+						(toolName === "read" && isLoadedSkillResource(abs, options?.getSkillFiles?.() ?? []));
 					patternText = abs;
 					if (!inside) {
 						outside = true;
