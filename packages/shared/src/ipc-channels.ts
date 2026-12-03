@@ -100,6 +100,7 @@ export const SESSION_CHANNELS = {
 	markSessionHistoryReady: ch("session:historyReady")<{ sessionId: string }, void>(),
 
 	getTodos: ch("session:getTodos")<{ sessionId: string }, TodoItem[]>(),
+	reloadSession: ch("session:reload")<{ sessionId: string }, void>(),
 	compact: ch("session:compact")<{ sessionId: string; customInstructions?: string }, void>(),
 	getStats: ch("session:stats")<{ sessionId: string }, SessionStats>(),
 
@@ -131,6 +132,9 @@ export const SESSION_CHANNELS = {
 
 	listModels: ch("models:list")<void, AvailableModel[]>(),
 
+	getWorkspaceFolders: ch("project:getWorkspaceFolders")<{ cwd: string }, string[]>(),
+	addWorkspaceFolder: ch("project:addWorkspaceFolder")<{ cwd: string; folder: string }, string[]>(),
+	removeWorkspaceFolder: ch("project:removeWorkspaceFolder")<{ cwd: string; folder: string }, string[]>(),
 	ensureProjectTrust: ch("project:ensureTrust")<{ cwd: string }, boolean>(),
 } as const;
 

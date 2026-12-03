@@ -13,6 +13,7 @@ import { buildQuoteBlock } from "./quote";
 import { buildSendUiError } from "./send-error";
 import { createSendGuard } from "./send-guard";
 import { beginSessionStop } from "./stop-session";
+import { parseSlashInput, slashRoute } from "./slash-route";
 
 export interface UseComposerSendOptions {
 	activeSessionId: string | null;
@@ -84,23 +85,54 @@ export function useComposerSend(options: UseComposerSendOptions) {
 	};
 
 	const runSlashCommand = async (content: string, sessionId: string): Promise<boolean> => {
-		const [name, ...rest] = content.slice(1).split(/\s+/);
-		const arg = rest.join(" ").trim();
+		const command = parseSlashInput(content);
+		if (!command) return false;
+		const { name, arg } = command;
 		const pi = getPi();
 		switch (name) {
+			case "reload":
+				if (arg) throw new Error(t("slash.feedback.reloadUsage"));
+				await pi.reloadSession({ sessionId });
+				useSessionsStore.setState((state) => ({ trustVersion: state.trustVersion + 1 }));
+				void useSettingsStore.getState().refreshResources();
+				showFeedback(t("slash.feedback.reloaded"));
+				return true;
+			case "workspace":
+				useSettingsStore.getState().openWith("workspace");
+				return true;
+			case "new":
+				useSessionsStore.getState().activateNewSessionDraft();
+				return true;
+			case "model": {
+				if (!arg) {
+					useSettingsStore.getState().openWith("models");
+					return true;
+				}
+				const models = await pi.listModels();
+				const exact = models.find((model) => model.provider + "/" + model.id === arg);
+				const matches = models.filter((model) => model.id === arg);
+				const model = exact ?? (matches.length === 1 ? matches[0] : undefined);
+				if (!model) throw new Error(t("slash.feedback.modelUsage"));
+				await useSessionsStore.getState().setCurrentModel(model.provider, model.id);
+				return true;
+			}
+			case "thinking":
+				if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(arg)) {
+					throw new Error(t("slash.feedback.thinkingUsage"));
+				}
+				await useSessionsStore.getState().setThinkingLevel(arg);
+				return true;
 			case "compact":
-				try {
-					await pi.compact({ sessionId, customInstructions: arg || undefined });
-				} catch {}
+				await pi.compact({ sessionId, customInstructions: arg || undefined });
 				return true;
 			case "name":
 				if (arg) {
 					await pi.setSessionName({ sessionId, name: arg });
+					useSessionsStore.getState().updateSessionName(sessionId, arg);
 					showFeedback(t("slash.feedback.renamed", { name: arg }));
 					return true;
 				}
-				showFeedback(t("slash.feedback.noName"), "warn");
-				return true;
+				throw new Error(t("slash.feedback.noName"));
 			case "export": {
 				const format = arg === "html" ? "html" : arg === "jsonl" ? "jsonl" : "jsonl";
 				const contentOut = await pi.exportSession({ sessionId, format });
@@ -114,8 +146,15 @@ export function useComposerSend(options: UseComposerSendOptions) {
 			case "settings":
 				useSettingsStore.getState().openWith();
 				return true;
-			default:
-				return false;
+			default: {
+				const route = slashRoute(name, await pi.listSlashCommands({ sessionId }));
+				if (route === "extension") {
+					await pi.prompt({ sessionId, text: content });
+					return true;
+				}
+				if (route === "prompt") return false;
+				throw new Error(t("slash.feedback.unsupported", { name }));
+			}
 		}
 	};
 
@@ -130,19 +169,22 @@ export function useComposerSend(options: UseComposerSendOptions) {
 	}): Promise<void> => {
 		const { content, text, images, attachments, quotes, annotations, wasActive } = sent;
 		let sessionId = options.activeSessionId;
-		if (content.startsWith("/") && images.length === 0) {
+		if (parseSlashInput(content) && images.length === 0) {
 			sessionId = await ensureSession();
 			if (!sessionId) {
 				showFeedback(t("slash.feedback.noSession"), "warn");
 				return;
 			}
-			options.setText("");
-			options.setSlashCommand(null);
-			options.setQuotes([]);
-			options.setAnnotations([]);
 			try {
+				setError(null);
 				const handled = await runSlashCommand(content, sessionId);
-				if (handled) return;
+				if (handled) {
+					options.setText("");
+					options.setSlashCommand(null);
+					options.setQuotes([]);
+					options.setAnnotations([]);
+					return;
+				}
 			} catch (err) {
 				setError(err instanceof Error ? err.message : String(err));
 				return;

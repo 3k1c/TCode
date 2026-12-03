@@ -98,7 +98,7 @@ import {
 import { PermissionGate } from "./permissions/gate";
 import { TrustGate } from "./project/trust";
 import { ProjectResourceLoader } from "./project/trust-loader";
-import { addAllowedPattern, addWorkspaceRoot } from "./project/workspace-store";
+import { addAllowedPattern, addWorkspaceRoot, listWorkspaceRoots, removeWorkspaceRoot, validateWorkspaceDirectory } from "./project/workspace-store";
 import {
 	type AiTitleAttempt,
 	applyAiTitle,
@@ -244,6 +244,7 @@ export class PiBackend {
 	private readonly registry = new SessionRegistry();
 	/** Pi remains the source of truth. This map only tracks outstanding abort requests. */
 	private readonly stopping = new Map<string, Promise<void>>();
+	private readonly reloading = new Set<string>();
 
 	private readonly openFlights = new KeyedSingleFlight<SessionMeta>();
 
@@ -351,12 +352,12 @@ export class PiBackend {
 		let reloaded = 0;
 		for (const entry of this.registry.list()) {
 			if (cwd && resolve(entry.session.sessionManager.getCwd()) !== resolve(cwd)) continue;
-			if (!entry.session.isIdle) {
+			if (this.sessionBusy(entry.session)) {
 				skipped.push({ sessionId: entry.session.sessionId, reason: "busy" });
 				continue;
 			}
 			try {
-				await entry.session.reload();
+				await this.reloadSession(entry.session.sessionId);
 				reloaded += 1;
 			} catch (error) {
 				console.warn("[mcp] 会话重连失败", error);
@@ -1192,7 +1193,9 @@ export class PiBackend {
 		log.info("session deleted", sessionId);
 	}
 	async prompt(sessionId: string, text: string, images?: ImageInput[]): Promise<void> {
+		if (!images?.length && text.trim() === "/reload") return this.reloadSession(sessionId);
 		await this.ensureRegisteredSession(sessionId);
+		if (this.reloading.has(sessionId)) throw new Error("Resources are reloading. Please wait.");
 		const entry = this.requireWritable(sessionId);
 		log.info("prompt", sessionId, { text: text.slice(0, 120), images: images?.length ?? 0 });
 
@@ -1303,7 +1306,21 @@ export class PiBackend {
 		this.syncManagedContextWindow(entry.session);
 		return entry.session.thinkingLevel;
 	}
+	async reloadSession(sessionId: string): Promise<void> {
+		await this.ensureRegisteredSession(sessionId);
+		const entry = this.requireWritable(sessionId);
+		if (this.sessionBusy(entry.session)) throw new Error("Wait for the current task to finish before reloading.");
+		this.reloading.add(sessionId);
+		try {
+			await entry.session.reload();
+			log.info("session resources reloaded", sessionId);
+		} finally {
+			this.reloading.delete(sessionId);
+		}
+	}
+
 	async compact(sessionId: string, customInstructions?: string): Promise<void> {
+		if (this.reloading.has(sessionId)) throw new Error("Resources are reloading. Please wait.");
 		const entry = this.requireWritable(sessionId);
 		log.info("compact", sessionId);
 		await entry.session.compact(customInstructions);
@@ -1345,7 +1362,7 @@ export class PiBackend {
 
 	private sessionBusy(session: RegisteredSession["session"]): boolean {
 		return session.isIdle === false || session.isStreaming || session.isCompacting ||
-			session.isRetrying || this.stopping.has(session.sessionId);
+			session.isRetrying || this.stopping.has(session.sessionId) || this.reloading.has(session.sessionId);
 	}
 
 	listActiveSessionRuntime(): SessionRuntimeSnapshot[] {
@@ -1389,6 +1406,22 @@ export class PiBackend {
 		return slashCommandsForLoader(resourceLoader);
 	}
 
+	getWorkspaceFolders(cwd: string): string[] {
+		if (!isAbsolute(cwd)) throw new Error("Select a project first.");
+		return listWorkspaceRoots(getAgentDir(), cwd);
+	}
+	addWorkspaceFolder(cwd: string, folder: string): string[] {
+		if (!isAbsolute(cwd) || !existsSync(cwd)) throw new Error("Select an existing project first.");
+		const root = validateWorkspaceDirectory(folder);
+		if (relative(resolve(cwd), root) === "") return this.getWorkspaceFolders(cwd);
+		addWorkspaceRoot(getAgentDir(), cwd, root);
+		return this.getWorkspaceFolders(cwd);
+	}
+	removeWorkspaceFolder(cwd: string, folder: string): string[] {
+		if (!isAbsolute(cwd) || !isAbsolute(folder)) throw new Error("Select a project and folder.");
+		removeWorkspaceRoot(getAgentDir(), cwd, folder);
+		return this.getWorkspaceFolders(cwd);
+	}
 	async ensureProjectTrust(cwd: string): Promise<boolean> {
 		return this.projectLoader.ensureTrust(cwd);
 	}
@@ -1427,7 +1460,7 @@ export class PiBackend {
 				continue;
 			}
 			try {
-				await entry.session.reload();
+				await this.reloadSession(entry.session.sessionId);
 			} catch (error) {
 				log.warn("session reload failed", entry.session.sessionId, error);
 			}

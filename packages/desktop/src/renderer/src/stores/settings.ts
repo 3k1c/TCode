@@ -18,6 +18,7 @@ import { getPi } from "../api";
 import { useSessionsStore } from "./sessions";
 
 export type SettingsCategory =
+	| "workspace"
 	| "general"
 	| "appearance"
 	| "models"

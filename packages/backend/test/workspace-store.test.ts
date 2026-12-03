@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve, parse } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	addAllowedPattern,
@@ -8,6 +8,8 @@ import {
 	createWorkspacesLoader,
 	emptyWorkspaces,
 	loadWorkspaces,
+	listWorkspaceRoots,
+	validateWorkspaceDirectory,
 	removeWorkspaceRoot,
 	suggestRootCandidate,
 	workspaceConfigPath,
@@ -20,6 +22,21 @@ function makeAgentDir(): string {
 }
 
 describe("workspace-store", () => {
+	it("validates folders and keeps explicit grants project-specific", () => {
+		const dir = makeAgentDir();
+		const root = validateWorkspaceDirectory(dir);
+		expect(() => validateWorkspaceDirectory("relative")).toThrow();
+		expect(() => validateWorkspaceDirectory(homedir())).toThrow();
+		expect(() => validateWorkspaceDirectory(parse(dir).root)).toThrow();
+		const file = join(dir, "file.txt");
+		writeFileSync(file, "");
+		expect(() => validateWorkspaceDirectory(file)).toThrow();
+		addWorkspaceRoot(dir, join(dir, "project-a"), root);
+		expect(listWorkspaceRoots(dir, join(dir, "project-a"))).toEqual([root]);
+		expect(listWorkspaceRoots(dir, join(dir, "project-b"))).toEqual([]);
+		removeWorkspaceRoot(dir, join(dir, "project-a"), root);
+		expect(listWorkspaceRoots(dir, join(dir, "project-a"))).toEqual([]);
+	});
 	it("无文件 → 空配置；写后 roundtrip", () => {
 		const dir = makeAgentDir();
 		expect(loadWorkspaces(dir)).toEqual(emptyWorkspaces());

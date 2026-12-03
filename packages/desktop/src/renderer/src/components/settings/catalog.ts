@@ -8,9 +8,11 @@ import { GeneralPanel } from "./GeneralPanel";
 import { McpPanel } from "./McpPanel";
 import { ProvidersPanel } from "./providers/ProvidersPanel";
 import { UpdatePanel } from "./UpdatePanel";
+import { WorkspacePanel } from "./WorkspacePanel";
 
 export const STATIC_CATEGORIES = [
 	"general",
+	"workspace",
 	"models",
 	"mcp",
 	"extensions",
@@ -21,6 +23,7 @@ export const STATIC_CATEGORIES = [
 
 export const SETTINGS_PANELS: Partial<Record<SettingsCategory, ComponentType>> = {
 	general: GeneralPanel,
+	workspace: WorkspacePanel,
 	models: ProvidersPanel,
 	mcp: McpPanel,
 	extensions: ExtensionsPanel,

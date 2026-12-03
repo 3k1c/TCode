@@ -64,7 +64,12 @@ describe("global prompt and read-only skill resources", () => {
 			writeFileSync(join(agentDir, "permissions.json"), JSON.stringify({ rules: { read: "deny" } }));
 			await expect(call("read", reference)).resolves.toMatchObject({ verdict: "block" });
 			writeFileSync(join(agentDir, "APPEND_SYSTEM.md"), "Updated user instructions");
+			const added = join(agentDir, "skills", "new.md");
+			writeFileSync(added, "---\nname: new\ndescription: New skill\n---\n");
+			writeFileSync(join(agentDir, "permissions.json"), "{}");
+			await expect(call("read", added)).resolves.toMatchObject({ verdict: "block" });
 			await resourceLoader.reload();
+			await expect(call("read", added)).resolves.toEqual({ verdict: "allow" });
 			expect(resourceLoader.getAppendSystemPrompt()).toEqual(["TCode instructions", "Updated user instructions"]);
 		} finally {
 			if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;

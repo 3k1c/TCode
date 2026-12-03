@@ -20,6 +20,7 @@ export function registerSessionsIpc(backend: PiBackend): void {
 			backend.getSubCallPage(sessionId, toolCallId, offset, limit),
 		markSessionHistoryReady: ({ sessionId }) => backend.markSessionHistoryReady(sessionId),
 		getTodos: ({ sessionId }) => backend.getTodos(sessionId),
+		reloadSession: ({ sessionId }) => backend.reloadSession(sessionId),
 		compact: ({ sessionId, customInstructions }) => backend.compact(sessionId, customInstructions),
 		getStats: ({ sessionId }) => backend.getStats(sessionId),
 		getContextUsage: ({ sessionId }) => backend.getContextUsage(sessionId),
@@ -35,6 +36,9 @@ export function registerSessionsIpc(backend: PiBackend): void {
 		getLoadedResources: ({ sessionId }) => backend.getLoadedResources(sessionId),
 		getLoadedResourcesForCwd: ({ cwd }) => backend.getLoadedResourcesForCwd(cwd),
 		listModels: () => backend.listModels(),
+		getWorkspaceFolders: ({ cwd }) => backend.getWorkspaceFolders(cwd),
+		addWorkspaceFolder: ({ cwd, folder }) => backend.addWorkspaceFolder(cwd, folder),
+		removeWorkspaceFolder: ({ cwd, folder }) => backend.removeWorkspaceFolder(cwd, folder),
 		ensureProjectTrust: ({ cwd }) => backend.ensureProjectTrust(cwd),
 	});
 }

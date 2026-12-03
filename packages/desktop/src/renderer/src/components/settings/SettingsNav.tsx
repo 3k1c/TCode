@@ -41,6 +41,7 @@ export function SettingsNav() {
 
 	const CATEGORY_ICONS = {
 		general: SlidersIcon,
+		workspace: FolderIcon,
 		models: SparkleIcon,
 		mcp: PlugIcon,
 		extensions: GridIcon,

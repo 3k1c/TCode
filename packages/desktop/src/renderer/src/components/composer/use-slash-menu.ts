@@ -79,17 +79,18 @@ export function useSlashMenu(options: UseSlashMenuOptions) {
 			token.start === 0 &&
 			text.slice(token.end).trim() === "" &&
 			command.source === "builtin" &&
-			new Set(["compact", "settings"]).has(command.name);
+			new Set(["compact", "settings", "reload", "workspace", "new", "model"]).has(command.name);
 		if (standaloneInline) {
 			const sessionId = await options.ensureSession();
 			if (!sessionId) {
 				options.showFeedback(t("slash.feedback.noSession"), "warn");
 				return;
 			}
-			options.setText("");
 			setSlashToken(null);
 			try {
+				options.setError(null);
 				await options.runSlashCommand(`/${command.name}`, sessionId);
+				options.setText("");
 			} catch (err) {
 				options.setError(err instanceof Error ? err.message : String(err));
 			}

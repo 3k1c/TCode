@@ -1,6 +1,6 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { JsonStore } from "../json-store";
 import { createLogger } from "../log";
 
@@ -80,6 +80,21 @@ function mutateEntry(agentDir: string, projectRoot: string, mutate: (entry: Work
 	});
 }
 
+// Explicit user-managed roots are validated on the host.
+export function validateWorkspaceDirectory(path: string): string {
+	if (typeof path !== "string" || !isAbsolute(path.trim())) throw new Error("Enter an absolute folder path.");
+	const target = realpathSync(path.trim());
+	if (!statSync(target).isDirectory()) throw new Error("The path must be a folder.");
+	const home = realpathSync(homedir());
+	const rel = relative(target, home);
+	if (dirname(target) === target || rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
+		throw new Error("Choose a specific folder, not an entire drive or home directory.");
+	}
+	return target;
+}
+export function listWorkspaceRoots(agentDir: string, projectRoot: string): string[] {
+	return loadWorkspaces(agentDir).projects[resolve(projectRoot)]?.roots ?? [];
+}
 export function addWorkspaceRoot(agentDir: string, projectRoot: string, newRoot: string): void {
 	const root = resolve(newRoot);
 	mutateEntry(agentDir, projectRoot, (entry) => {
@@ -126,7 +141,7 @@ export function createWorkspacesLoader(agentDir: string): () => WorkspacesConfig
 
 export function suggestRootCandidate(absPath: string, home: string = homedir()): string | null {
 	const unsafe = (dir: string): boolean =>
-		dir === "/" || dir === home || home.startsWith(dir + sep) || dir === dirname(home);
+		dirname(dir) === dir || dir === home || home.startsWith(dir + sep) || dir === dirname(home);
 
 	const parent = dirname(absPath);
 	if (unsafe(parent)) return null;

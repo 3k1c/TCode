@@ -8,6 +8,11 @@ const BUILTIN_NAMES = new Set<string>([
 	"name",
 	"export",
 	"settings",
+	"reload",
+	"workspace",
+	"new",
+	"model",
+	"thinking",
 ] satisfies BuiltinCommandName[]);
 
 export function slashPresentation(command: SlashCommandInfo, t: Translate) {
@@ -18,6 +23,6 @@ export function slashPresentation(command: SlashCommandInfo, t: Translate) {
 	return {
 		label: t(`slash.builtin.${name}.label`),
 		description: t(`slash.builtin.${name}.description`),
-		argumentHint: name === "settings" ? undefined : t(`slash.builtin.${name}.argumentHint`),
+		argumentHint: name === "settings" || name === "reload" || name === "workspace" || name === "new" ? undefined : t(`slash.builtin.${name}.argumentHint`),
 	};
 }

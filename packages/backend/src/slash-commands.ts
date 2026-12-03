@@ -2,6 +2,11 @@ import type { AgentSession, Extension, ResourceLoader } from "@earendil-works/pi
 import type { SlashCommandInfo } from "@tcode/shared";
 
 export const BUILTIN_SLASH_COMMANDS: SlashCommandInfo[] = [
+	{ name: "reload", description: "Reload skills, extensions and settings", source: "builtin", supported: true },
+	{ name: "workspace", description: "Manage project workspace folders", source: "builtin", supported: true },
+	{ name: "new", description: "Start a new session", source: "builtin", supported: true },
+	{ name: "model", description: "Open model settings or select a model", argumentHint: "[provider/model]", source: "builtin", supported: true },
+	{ name: "thinking", description: "Change thinking level", argumentHint: "<level>", source: "builtin", supported: true },
 	{
 		name: "compact",
 		description: "Compress session context",

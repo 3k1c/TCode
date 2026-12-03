@@ -199,7 +199,7 @@ export function createPermissionEvaluator(
 							log.info("tool blocked outside workspace roots", toolName, { patternText });
 							return {
 								verdict: "block",
-								reason: `Blocked: ${patternText ?? matchText} is outside the workspace folders. The default permission mode only allows work inside the workspace; add the folder as a workspace to allow it.`,
+								reason: `Blocked: ${patternText ?? matchText} is outside the workspace folders. The default permission mode only allows work inside the workspace. Open Settings > Workspace and add this folder to the current project.`,
 							};
 						}
 					}
