@@ -7,8 +7,6 @@ export interface MetaItem {
 	tools: UIToolCall[];
 
 	activity?: ActivityEntry[];
-	/** Assistant text from a non-final tool round, kept in the expandable process log. */
-	commentary?: string;
 }
 
 export type ChatRow =
@@ -72,13 +70,11 @@ export function isAgentWorking(input: Pick<ChatRowsInput, "agentActive" | "strea
 }
 
 const committedMetaCache = new WeakMap<Extract<UIMessage, { kind: "assistant" }>, MetaItem>();
-const committedCommentaryCache = new WeakMap<Extract<UIMessage, { kind: "assistant" }>, MetaItem>();
-function committedMetaItem(message: Extract<UIMessage, { kind: "assistant" }>, foldText = false): MetaItem {
-	const cache = foldText ? committedCommentaryCache : committedMetaCache;
-	let item = cache.get(message);
+function committedMetaItem(message: Extract<UIMessage, { kind: "assistant" }>): MetaItem {
+	let item = committedMetaCache.get(message);
 	if (!item) {
-		item = { thinking: message.thinking, tools: message.tools, ...(foldText ? { commentary: message.text } : {}) };
-		cache.set(message, item);
+		item = { thinking: message.thinking, tools: message.tools };
+		committedMetaCache.set(message, item);
 	}
 	return item;
 }
@@ -89,9 +85,6 @@ export interface TurnDiffRowsOptions {
 	turnTimings?: TurnTiming[];
 
 	enteringTurn?: number | null;
-	collapseIntermediateText?: boolean;
-	/** Keep early deliverables visible even when process narration is collapsed. */
-	preserveAssistantText?: (text: string) => boolean;
 }
 
 export function buildChatRows(
@@ -101,8 +94,7 @@ export function buildChatRows(
 	opts?: TurnDiffRowsOptions,
 ): ChatRow[] {
 	const { streaming } = transcript;
-	const collapseIntermediateText = opts?.collapseIntermediateText === true;
-	const agentWorking = collapseIntermediateText ? transcript.agentActive : isAgentWorking(transcript);
+	const agentWorking = isAgentWorking(transcript);
 	const rows: ChatRow[] = [];
 	let metaItems: MetaItem[] = [];
 
@@ -122,7 +114,7 @@ export function buildChatRows(
 	const flushMeta = (isLatest = false, forceEmpty = false, subagentCount = 0): void => {
 		if (metaItems.length === 0 && !forceEmpty && subagentCount === 0) return;
 
-		const endImmediately = !isLatest || (!collapseIntermediateText && Boolean(streaming?.text.trim())) || !transcript.agentActive;
+		const endImmediately = !isLatest || Boolean(streaming?.text.trim()) || !transcript.agentActive;
 		rows.push({
 			kind: "metaGroup",
 			key: `meta-${sessionId}-g${groupIndex++}`,
@@ -186,12 +178,11 @@ export function buildChatRows(
 			continue;
 		}
 
-		const foldText = collapseIntermediateText && Boolean(message.text.trim()) && !turnFinalTextIds.has(message.id) && !opts?.preserveAssistantText?.(message.text);
-		if (message.thinking || message.tools.length > 0 || foldText) {
-			metaItems.push(committedMetaItem(message, foldText));
+		if (message.thinking || message.tools.length > 0) {
+			metaItems.push(committedMetaItem(message));
 		}
 
-		if (message.text.trim() && !foldText) {
+		if (message.text.trim()) {
 			flushMeta();
 			const isFinalText = turnFinalTextIds.has(message.id);
 			const turnIndex = userRowCount - 1;
@@ -218,14 +209,7 @@ export function buildChatRows(
 		if (index >= 0) streamingInsertAt = index;
 	}
 	const streamingBlockStart = rows.length;
-	if (streaming && collapseIntermediateText && transcript.agentActive) {
-		// A text delta is not known to be the final response until the agent settles.
-		// Keep it in the expandable process log instead of flashing preambles in chat.
-		if (streaming.text.trim() || streaming.thinking || streaming.tools.length || streaming.activity.length) {
-			metaItems.push({ thinking: streaming.thinking, tools: streaming.tools, activity: streaming.activity,
-				...(streaming.text.trim() ? { commentary: streaming.text } : {}) });
-		}
-	} else if (streaming) {
+	if (streaming) {
 		const textIdx = streaming.textBlockIndex;
 		const preTools =
 			textIdx == null ? streaming.tools : streaming.tools.filter((t) => (t.blockIndex ?? 0) < textIdx);
