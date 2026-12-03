@@ -1,4 +1,4 @@
-import { formatSkillCommand, skillDisplayName } from "@tcode/shared";
+import { skillDisplayName } from "@tcode/shared";
 import { useEffect, useRef, useState } from "react";
 import { useSessionBusy, useSessionReadOnly } from "../../hooks/use-session-state";
 import { useT } from "../../i18n";
@@ -13,7 +13,7 @@ import { ContextMenu, type ContextMenuItem } from "../ui/ContextMenu";
 import { anchorOfElement, type MenuAnchor } from "../ui/place-menu";
 import { ImagePreviewOverlay, imageSrc } from "./ImagePreview";
 import { Artifact } from "./WebArtifact";
-import { splitUploadedAttachmentLine } from "./user-attachment-line";
+import { projectUserMessageDisplay } from "./user-image-note";
 import { CopyButton, RecallButton } from "./message-actions";
 
 export function UserMessage({
@@ -62,8 +62,8 @@ export function UserMessage({
 		return () => window.removeEventListener("pointerdown", onPointerDown, true);
 	}, [selectMode]);
 
-	const uploads = !window.pi && sessionId && !message.skill ? splitUploadedAttachmentLine(message.text || "") : { paths: [], text: message.text };
-	const displayText = uploads.text;
+	const uploads = projectUserMessageDisplay(message, !window.pi && Boolean(sessionId));
+	const { text: displayText, copyValue } = uploads;
 	const segments = displayText ? splitAnnotationMessage(displayText) : [];
 	const cardSegments = segments.filter((segment) => segment.kind === "card");
 	const textSegments = segments.filter((segment) => segment.kind === "text");
@@ -135,14 +135,14 @@ export function UserMessage({
 					<div className="rounded-2xl rounded-br-md bg-bubble px-4 py-2.5 text-[15px] leading-[1.7] text-ink select-text">
 						<div
 							className={
-								message.text
+								displayText
 									? "mb-1 font-mono text-[12px] text-ink-dim"
 									: "font-mono text-[12px] text-ink-dim"
 							}
 						>
 							{t("message.skillInvocation", { name: skillDisplayName(message.skill.name) })}
 						</div>
-						{message.text && <div className="whitespace-pre-wrap break-words">{message.text}</div>}
+						{displayText && <div className="whitespace-pre-wrap break-words">{displayText}</div>}
 					</div>
 				) : (
 					displayText && (
@@ -152,11 +152,9 @@ export function UserMessage({
 					)
 				)}
 
-				{(message.skill || message.text || message.images.length > 0) && (
+				{(copyValue || message.images.length > 0 || uploads.paths.length > 0) && (
 					<div className="pointer-coarse:hidden mt-1 flex items-center justify-end gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-						{(message.skill || message.text) && (
-							<CopyButton text={message.skill ? formatSkillCommand(message.skill) : message.text} />
-						)}
+						{copyValue && <CopyButton text={copyValue} />}
 						<RecallButton
 							entryId={message.entryId}
 							matchText={message.sourceText ?? message.text}
@@ -172,7 +170,7 @@ export function UserMessage({
 					anchor={menuAnchor}
 					onClose={() => setMenuAnchor(null)}
 					items={[
-						...(message.skill || message.text
+						...(copyValue
 							? [
 									{
 										key: "select",
@@ -185,7 +183,7 @@ export function UserMessage({
 										label: t("message.copy"),
 										icon: <CopyActionIcon size={13} />,
 										onSelect: () =>
-											void copyText(message.skill ? formatSkillCommand(message.skill) : message.text),
+											void copyText(copyValue),
 									} satisfies ContextMenuItem,
 								]
 							: []),
