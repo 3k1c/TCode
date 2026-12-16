@@ -315,7 +315,7 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 			if (typeof guestId === "string") {
 				if (sessionId && session && bridgeSessions.get(sessionId) === session) {
 					session.guests.add(guestId);
-				} else if (ws.readyState !== ws.OPEN) {
+				} else if (session || ws.readyState !== ws.OPEN) {
 					// The owning session expired before creation finished.
 					destroyBridgeGuest(guestId);
 				}
