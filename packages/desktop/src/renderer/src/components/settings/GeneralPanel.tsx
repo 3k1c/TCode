@@ -86,7 +86,7 @@ export function GeneralPanel() {
 
    </section>
    <section aria-label={t("settings.layout.security")}><h2 className="mb-1 text-xs font-medium text-ink-dim">{t("settings.layout.security")}</h2>
-     {deviceAuth && <a href="/devices" data-device-settings="" className="flex min-h-12 items-center gap-3 border-b border-border py-2 text-[14px] text-ink no-underline hover:bg-hover"><span className="flex-1">{t("settings.layout.devices")}</span><ChevronRightIcon size={16} className="text-ink-dim"/></a>}
+     {deviceAuth && <a href="/devices" onClick={()=>{try{sessionStorage.setItem("tcode-device-page-theme",useThemeStore.getState().resolved);}catch{}}} data-device-settings="" className="flex min-h-12 items-center gap-3 border-b border-border py-2 text-[14px] text-ink no-underline hover:bg-hover"><span className="flex-1">{t("settings.layout.devices")}</span><ChevronRightIcon size={16} className="text-ink-dim"/></a>}
      <SectionRow title={t("settings.category.web")} open={section==="web"} onClick={()=>toggle("web")}><WebAccessPanel hideDeviceLink={!!deviceAuth}/></SectionRow>
    </section>
    <section aria-label={t("settings.layout.advanced")}><h2 className="mb-1 text-xs font-medium text-ink-dim">{t("settings.layout.advanced")}</h2>

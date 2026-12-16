@@ -1,4 +1,6 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+try { const theme=sessionStorage.getItem("tcode-device-page-theme"); if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme; } catch {}
+for(const form of document.querySelectorAll<HTMLFormElement>("form[data-confirm]")) form.addEventListener("submit",event=>{if(!window.confirm(form.dataset.confirm||"確定登出？"))event.preventDefault();});
 const status = document.getElementById("passkey-status");
 async function post(path:string,data:unknown) {
   const response=await fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json","x-tcode-auth":"1"},body:JSON.stringify(data)});

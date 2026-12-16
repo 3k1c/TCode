@@ -51,6 +51,7 @@ export default function App() {
 		return !entry || (entry.messages.length === 0 && !entry.streaming);
 	});
 	const settingsOpen = useSettingsStore((s) => s.open);
+	useEffect(()=>{if(!import.meta.env.VITE_TCODE_HEADLESS)return;const url=new URL(window.location.href);if(url.searchParams.get("settings")!=="general")return;url.searchParams.delete("settings");window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);useSettingsStore.getState().openWith("general");},[]);
 	useEffect(() => {
 		if (!settingsOpen || window.innerWidth > 640) return;
 		const preferences = useUiPreferencesStore.getState();
