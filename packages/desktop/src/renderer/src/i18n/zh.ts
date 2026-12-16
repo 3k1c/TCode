@@ -355,6 +355,7 @@ export const zh = {
 		noGit: "无 Git",
 	},
 	settings: {
+		layout: {modelTabs:{providers:"供應商",subagents:"助手",skills:"技能"},interface:"介面",notifications:"通知",security:"安全性",devices:"Passkey 與登入裝置",advanced:"進階",advancedOptions:"進階設定"},
 		title: "设置",
 		loading: "加载中…",
 		comingSoon: "该分类的设置将在后续版本提供。",

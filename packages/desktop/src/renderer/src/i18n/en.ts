@@ -361,6 +361,7 @@ export const en: Messages = {
 		noGit: "No Git",
 	},
 	settings: {
+		layout: {modelTabs:{providers:"Providers",subagents:"Assistants",skills:"Skills"},interface:"Interface",notifications:"Notifications",security:"Security",devices:"Passkey & signed-in devices",advanced:"Advanced",advancedOptions:"Advanced options"},
 		title: "Settings",
 		loading: "Loading…",
 		comingSoon: "Settings for this category are coming in a future release.",

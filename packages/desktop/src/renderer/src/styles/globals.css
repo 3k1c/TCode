@@ -2702,3 +2702,12 @@ body:has(.sidebar[data-resizing="true"]) .sidepane-tab-region {
 .viewer-code {
 	white-space: pre;
 }
+
+/* Larger touch hit boxes in the settings panels; retain the compact switch track. */
+@media (max-width: 640px) {
+  [data-settings-page] button[role="switch"] { width:44px; height:44px; background:transparent; }
+  [data-settings-page] button[role="switch"]::before { content:""; position:absolute; left:4px; top:12px; width:36px; height:20px; border-radius:9999px; background:var(--color-switch-off); }
+  [data-settings-page] button[role="switch"][aria-checked="true"]::before, [data-settings-page] button[role="switch"][aria-checked="mixed"]::before { background:var(--color-ink); }
+  [data-settings-page] button[role="switch"] > span { top:14px; margin-left:4px; }
+  [data-settings-page] button[role="switch"][aria-checked="mixed"] > span { margin-left:0; }
+}

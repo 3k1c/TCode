@@ -34,17 +34,17 @@ export function ProvidersPanel() {
 
 	return (
 		<div>
-			<div className="mb-3 flex gap-1">
+			<div className="mb-3 flex flex-wrap gap-1">
 				{(["providers", "subagents", "skills"] as const).map((id) => (
 					<button
 						key={id}
 						type="button"
-						className={`px-2.5 py-1.5 text-[12px] transition-colors ${
+						className={`min-h-11 px-2.5 py-1.5 text-[12px] transition-colors ${
 							tab === id ? "border-b-2 border-ink text-ink" : "text-ink-faint hover:text-ink"
 						}`}
 						onClick={() => setTab(id)}
 					>
-						{t(`settings.models.${id}`)}
+						<span className="min-[641px]:hidden">{t("settings.layout.modelTabs."+id as "settings.layout.modelTabs.providers"|"settings.layout.modelTabs.subagents"|"settings.layout.modelTabs.skills")}</span><span className="hidden min-[641px]:inline">{t(`settings.models.${id}`)}</span>
 					</button>
 				))}
 			</div>

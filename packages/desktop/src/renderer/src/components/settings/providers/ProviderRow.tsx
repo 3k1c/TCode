@@ -34,7 +34,7 @@ export function IconAction({
 				type="button"
 				aria-label={label}
 				disabled={disabled}
-				className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
+				className={`flex h-11 w-11 shrink-0 min-[641px]:h-7 min-[641px]:w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
 					danger
 						? "text-ink-dim hover:bg-red-50 hover:text-red-600"
 						: "text-ink-dim hover:bg-hover hover:text-ink"
@@ -71,10 +71,10 @@ export function ProviderRow({ provider }: { provider: ProviderInfo }) {
 
 	return (
 		<li className="py-2.5">
-			<div className="flex items-center gap-1">
-				<div className="min-w-0 flex-1">
+			<div className="flex flex-wrap items-center gap-1">
+				<div className="min-w-0 flex-1 basis-full min-[641px]:basis-auto">
 					<div className="flex items-center gap-1.5">
-						<span className="truncate text-[13px] font-medium text-ink">{provider.name}</span>
+						<span className="truncate text-[14px] font-medium text-ink">{provider.name}</span>
 						{provider.managed ? (
 							<span className="rounded bg-hover px-1.5 py-0.5 text-[10px] text-ink-dim">
 								{t("settings.providers.managed")}
@@ -98,7 +98,7 @@ export function ProviderRow({ provider }: { provider: ProviderInfo }) {
 						{provider.configured ? (
 							<button
 								type="button"
-								className="flex items-center gap-1 rounded hover:text-ink"
+								className="flex min-h-11 items-center gap-1 rounded hover:text-ink min-[641px]:min-h-0"
 								onClick={() => setModelsOpen((open) => !open)}
 								aria-expanded={modelsOpen}
 							>
@@ -137,7 +137,7 @@ export function ProviderRow({ provider }: { provider: ProviderInfo }) {
 						<Button
 							variant="primary"
 							size="sm"
-							className="shrink-0 whitespace-nowrap"
+							className="min-h-11 shrink-0 whitespace-nowrap min-[641px]:min-h-0"
 							disabled={loginActive}
 							onClick={() => void startLogin(provider)}
 						>

@@ -8,7 +8,7 @@ import { useSettingsStore } from "../../stores/settings";
 import { CheckIcon, ChevronDownIcon } from "../icons";
 import { Switch } from "../ui/Switch";
 
-export function WebAccessPanel() {
+export function WebAccessPanel({hideDeviceLink=false}: {hideDeviceLink?:boolean} = {}) {
 	const t = useT();
 	const status = useSettingsStore((s) => s.webAccessStatus);
 	const saving = useSettingsStore((s) => s.webAccessSaving);
@@ -124,7 +124,7 @@ export function WebAccessPanel() {
 
 	if (import.meta.env.VITE_TCODE_HEADLESS && status && !status.token) return (
 		<div className="flex flex-col gap-3">
-			<a href="/devices" className="flex min-h-12 items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink no-underline hover:bg-hover"><span>已登入裝置</span><span className="text-xs text-ink-dim">Passkey／管理及登出 →</span></a>
+			{!hideDeviceLink && <a href="/devices" className="flex min-h-12 items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink no-underline hover:bg-hover"><span>已登入裝置</span><span className="text-xs text-ink-dim">Passkey／管理及登出 →</span></a>}
 			<div className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink"><div>網頁連線地址</div><div className="mt-2 flex flex-wrap items-center gap-2"><span className="break-all text-ink-dim">{window.location.origin}</span><button type="button" className="rounded-md border border-border px-3 py-2 text-xs" onClick={()=>void copyText(window.location.origin)}>{t("settings.web.copy")}</button></div></div>
 			<p className="text-xs text-ink-dim">每個裝置獨立授權。登出會同時撤銷此裝置的 Passkey。</p>
 		</div>

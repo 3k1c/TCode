@@ -45,6 +45,13 @@ try {
         await settingsEntry.click();
         const panel = page.locator("[data-settings-page]");
         await panel.waitFor({ state: "visible" });
+        await page.locator("[data-general-settings]").waitFor({ state: "visible" });
+        assert.equal(await page.locator('[data-general-settings] button[aria-expanded="true"]').count(), 0, "general settings must open collapsed");
+        if (probe.status() === 303) {
+          const deviceLink = page.locator("[data-device-settings]");
+          await deviceLink.waitFor({ state: "visible" });
+          assert.equal(await deviceLink.getAttribute("href"), "/devices");
+        }
         const select = page.locator("[data-settings-category]");
         if (await select.isVisible()) await select.selectOption(category);
         else {

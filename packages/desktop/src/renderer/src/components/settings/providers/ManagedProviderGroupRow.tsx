@@ -64,8 +64,8 @@ export function ManagedProviderGroupRow({ providers }: { providers: ProviderInfo
 
 	return (
 		<li className="py-2.5">
-			<div className="flex items-center gap-1">
-				<div className="min-w-0 flex-1">
+			<div className="flex flex-wrap items-center gap-1">
+				<div className="min-w-0 flex-1 basis-full min-[641px]:basis-auto">
 					<div className="flex items-center gap-1.5">
 						<span className="truncate text-[13px] font-medium text-ink">{name}</span>
 						<span className="rounded bg-hover px-1.5 py-0.5 text-[10px] text-ink-dim">
@@ -75,7 +75,7 @@ export function ManagedProviderGroupRow({ providers }: { providers: ProviderInfo
 					<div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-faint">
 						<button
 							type="button"
-							className="flex items-center gap-1 rounded hover:text-ink"
+							className="flex min-h-11 items-center gap-1 rounded hover:text-ink min-[641px]:min-h-0"
 							onClick={() => setModelsOpen((open) => !open)}
 							aria-expanded={modelsOpen}
 						>

@@ -393,7 +393,7 @@ export function SessionTabBar() {
 				type="button"
 				data-sidebar-toggle={settingsOpen ? undefined : ""}
 				data-settings-back={settingsOpen ? "" : undefined}
-				className={`no-drag shrink-0 rounded-lg p-1.5 transition-colors ${
+				className={`no-drag flex items-center justify-center shrink-0 rounded-lg p-1.5 transition-colors data-[settings-back]:min-h-11 data-[settings-back]:min-w-11 ${
 					sidebarCollapsed ? "text-ink-dim hover:bg-hover hover:text-ink" : "bg-hover text-ink"
 				}`}
 				onClick={settingsOpen ? () => setSettingsOpen(false) : toggleSidebarCollapsed}

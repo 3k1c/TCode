@@ -138,7 +138,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
 	return {
 		open: false,
 		generalTabHint: null,
-		category: "models",
+		category: "general",
 		providers: [],
 		modelPrefs: null,
 		subagents: [],
@@ -158,12 +158,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
 
 		setGeneralTabHint: (tab) => set({ generalTabHint: tab }),
 		setOpen: (open) => {
-			set({ open, testResults: {}, error: null });
+			set((state) => ({ open, ...(open && !state.open ? { category: "general" as const, generalTabHint: null } : {}), testResults: {}, error: null }));
 			if (open) void get().refresh();
 		},
 
 		openWith: (category) => {
-			set((state) => ({ category: category ?? state.category, open: true, testResults: {}, error: null }));
+			set({ category: category ?? "general", open: true, testResults: {}, error: null });
 			void get().refresh();
 		},
 

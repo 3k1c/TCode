@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useScopedLanguage } from "../../i18n";
 
 const supported = () =>
   typeof window !== "undefined" && window.isSecureContext &&
@@ -27,6 +28,7 @@ function decodeVapidKey(value: string): ArrayBuffer {
 
 /** Browser permission is requested only from an explicit user click. */
 export function WebPushControls() {
+  const en=useScopedLanguage()==="en";
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -90,18 +92,18 @@ export function WebPushControls() {
   return (
     <div className="mt-2 flex flex-col gap-2">
       <p className="text-[11px] leading-relaxed text-ink-faint">
-        網頁推播：任務完成、需要批准或發生錯誤時通知。每部裝置須自行啟用。
+        {en ? "Web push notifies this device when a task completes, requires approval, or fails." : "網頁推播：任務完成、需要批准或發生錯誤時通知。每部裝置須自行啟用。"}
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!available || busy}
-          className="rounded-lg border border-border px-3 py-1.5 text-[12px] text-ink hover:bg-hover disabled:opacity-40"
+          className="min-h-11 rounded-lg border border-border px-3 py-1.5 text-[12px] text-ink hover:bg-hover disabled:opacity-40"
           onClick={() => void action()}>
-          {busy ? "處理中…" : enabled ? "停用此裝置推播" : "啟用此裝置推播"}
+          {busy ? (en ? "Working…" : "處理中…") : enabled ? (en ? "Disable notifications" : "停用此裝置推播") : (en ? "Enable notifications" : "啟用此裝置推播")}
         </button>
         {enabled && (
           <button type="button" disabled={busy}
-            className="rounded-lg border border-border px-3 py-1.5 text-[12px] text-ink-2 hover:bg-hover disabled:opacity-40"
-            onClick={() => void test()}>測試推播</button>
+            className="min-h-11 rounded-lg border border-border px-3 py-1.5 text-[12px] text-ink-2 hover:bg-hover disabled:opacity-40"
+            onClick={() => void test()}>{en ? "Test notification" : "測試推播"}</button>
         )}
       </div>
       {!available && <p className="text-[11px] text-ink-faint">此瀏覽器不支援推播，或不是安全 HTTPS 連線。</p>}
