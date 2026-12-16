@@ -152,6 +152,14 @@ describe("web 桥口令闸门", () => {
 		byCookie.close();
 	});
 
+	it("ignores malformed WebSocket messages without breaking the next invocation", async () => {
+		await startListening();
+		const token = service?.status().token ?? "";
+		const ws = await openWs(`${base.replace("http", "ws")}/api/ws?token=${token}`);
+		for (const message of ["null", "[]", "false", "{", "{}"]) ws.send(message);
+		await expect(invokeOverWs(ws, "test:echo", "still connected")).resolves.toEqual({ echo: "still connected" });
+	});
+
 	it("重新生成口令：旧连接被 4401 断开、旧 Cookie 被拒（403）、新口令可配对", async () => {
 		await startListening();
 		const first = service?.status().token ?? "";
