@@ -9,6 +9,7 @@ vi.mock("electron", () => ({
 }));
 
 import { WebSocket } from "ws";
+import { IpcChannels } from "@tcode/shared";
 import { invokeRegistry } from "./ipc/invoke";
 import { WebBridgeService } from "./web-bridge";
 
@@ -150,6 +151,52 @@ describe("web 桥口令闸门", () => {
 		const byCookie = await openWs(wsUrl, { cookie: jar });
 		await expect(invokeOverWs(byCookie, "test:echo", "x")).resolves.toEqual({ echo: "x" });
 		byCookie.close();
+	});
+
+	it("ignores malformed WebSocket messages without breaking the next invocation", async () => {
+		await startListening();
+		const token = service?.status().token ?? "";
+		const ws = await openWs(`${base.replace("http", "ws")}/api/ws?token=${token}`);
+		for (const message of ["null", "[]", "false", "{", "{}"]) ws.send(message);
+		await expect(invokeOverWs(ws, "test:echo", "still connected")).resolves.toEqual({ echo: "still connected" });
+	});
+
+	it("keeps a shared browser guest until the last socket disconnects", async () => {
+		await startListening();
+		const token = service?.status().token ?? "";
+		const url = `${base.replace("http", "ws")}/api/ws?token=${token}`;
+		const first = await openWs(url);
+		const second = await openWs(url);
+		const create = vi.fn(() => ({ id: "shared-guest" }));
+		const destroy = vi.fn();
+		const oldCreate = invokeRegistry.get(IpcChannels.remoteBrowserCreate);
+		const oldDestroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
+		invokeRegistry.set(IpcChannels.remoteBrowserCreate, create);
+		invokeRegistry.set(IpcChannels.remoteBrowserDestroy, destroy);
+		try {
+			first.send(JSON.stringify({ kind: "hello", session: "shared-bridge-test" }));
+			second.send(JSON.stringify({ kind: "hello", session: "shared-bridge-test" }));
+			await invokeOverWs(first, IpcChannels.remoteBrowserCreate, {});
+			await invokeOverWs(second, "test:echo", "bound");
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			const close = (socket: WebSocket) => new Promise<void>(resolve => {
+				socket.once("close", () => resolve());
+				socket.close();
+			});
+			await close(first);
+			await vi.advanceTimersByTimeAsync(31_000);
+			expect(destroy).not.toHaveBeenCalled();
+			await close(second);
+			await vi.advanceTimersByTimeAsync(31_000);
+			expect(destroy).toHaveBeenCalledTimes(1);
+			expect(destroy).toHaveBeenCalledWith({ id: "shared-guest" });
+		} finally {
+			vi.useRealTimers();
+			if (oldCreate) invokeRegistry.set(IpcChannels.remoteBrowserCreate, oldCreate);
+			else invokeRegistry.delete(IpcChannels.remoteBrowserCreate);
+			if (oldDestroy) invokeRegistry.set(IpcChannels.remoteBrowserDestroy, oldDestroy);
+			else invokeRegistry.delete(IpcChannels.remoteBrowserDestroy);
+		}
 	});
 
 	it("重新生成口令：旧连接被 4401 断开、旧 Cookie 被拒（403）、新口令可配对", async () => {

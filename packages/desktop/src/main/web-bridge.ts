@@ -131,6 +131,7 @@ export function hasBridgeClients(): boolean {
 
 interface BridgeSession {
 	guests: Set<string>;
+	sockets: Set<WebSocket>;
 
 	timer: ReturnType<typeof setTimeout> | null;
 }
@@ -142,16 +143,32 @@ const socketSessions = new WeakMap<WebSocket, string>();
 const SESSION_GRACE_MS = 30_000;
 
 function bindBridgeSession(ws: WebSocket, sessionId: string): void {
+	const previous = socketSessions.get(ws);
+	if (previous === sessionId) return;
+	if (previous !== undefined) releaseBridgeSession(ws);
 	let session = bridgeSessions.get(sessionId);
 	if (!session) {
-		session = { guests: new Set(), timer: null };
+		session = { guests: new Set(), sockets: new Set(), timer: null };
 		bridgeSessions.set(sessionId, session);
 	}
 	if (session.timer) {
 		clearTimeout(session.timer);
 		session.timer = null;
 	}
+	session.sockets.add(ws);
 	socketSessions.set(ws, sessionId);
+}
+
+function destroyBridgeGuest(guestId: string): void {
+	const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
+	if (!destroy) return;
+	try {
+		void Promise.resolve(destroy({ id: guestId })).catch((error) => {
+			console.warn("[web-bridge] browser cleanup failed", String(error));
+		});
+	} catch (error) {
+		console.warn("[web-bridge] browser cleanup failed", String(error));
+	}
 }
 
 function releaseBridgeSession(ws: WebSocket): void {
@@ -159,16 +176,14 @@ function releaseBridgeSession(ws: WebSocket): void {
 	if (!sessionId) return;
 	socketSessions.delete(ws);
 	const session = bridgeSessions.get(sessionId);
-	if (!session || session.timer) return;
+	if (!session) return;
+	session.sockets.delete(ws);
+	if (session.sockets.size > 0 || session.timer) return;
 	session.timer = setTimeout(() => {
+		if (session.sockets.size > 0 || bridgeSessions.get(sessionId) !== session) return;
 		bridgeSessions.delete(sessionId);
-		const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
-		if (!destroy) return;
-		for (const guestId of session.guests) {
-			try {
-				destroy({ id: guestId });
-			} catch {}
-		}
+		for (const guestId of session.guests) destroyBridgeGuest(guestId);
+		session.guests.clear();
 	}, SESSION_GRACE_MS);
 }
 
@@ -246,7 +261,8 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 	} catch {
 		return;
 	}
-	if (message.kind === "hello" && typeof message.session === "string") {
+	if (!message || typeof message !== "object" || Array.isArray(message)) return;
+	if (message.kind === "hello" && typeof message.session === "string" && message.session.length > 0 && message.session.length <= 256) {
 		bindBridgeSession(ws, message.session);
 		// A reconnect can miss arbitrary in-flight Pi events. Send a complete,
 		// authoritative runtime snapshot rather than relying on timed UI polling.
@@ -284,6 +300,9 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 	const id = message.id;
 	const channel = typeof message.channel === "string" ? message.channel : "";
 	const handler = invokeRegistry.get(channel);
+	// Capture ownership before the async handler: close/rebind may happen while it runs.
+	const sessionId = socketSessions.get(ws);
+	const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
 	try {
 		if (!handler) throw new Error(`unknown channel: ${channel}`);
 		const args = channel === IpcChannels.prompt && process.env.TCODE_HEADLESS === "1"
@@ -291,21 +310,24 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
             : message.args;
         const result = await handler(args ?? undefined);
 
-		const sessionId = socketSessions.get(ws);
-		const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
-		if (session) {
-			if (channel === IpcChannels.remoteBrowserCreate) {
-				const guestId = (result as { id?: unknown } | null)?.id;
-				if (typeof guestId === "string") session.guests.add(guestId);
-			} else if (channel === IpcChannels.remoteBrowserDestroy) {
-				const guestId = (message.args as { id?: string } | null)?.id;
-				if (guestId) session.guests.delete(guestId);
+		if (channel === IpcChannels.remoteBrowserCreate) {
+			const guestId = (result as { id?: unknown } | null)?.id;
+			if (typeof guestId === "string") {
+				if (sessionId && session && bridgeSessions.get(sessionId) === session) {
+					session.guests.add(guestId);
+				} else if (session || ws.readyState !== ws.OPEN) {
+					// The owning session expired before creation finished.
+					destroyBridgeGuest(guestId);
+				}
 			}
+		} else if (channel === IpcChannels.remoteBrowserDestroy && session) {
+			const guestId = (message.args as { id?: string } | null)?.id;
+			if (guestId) session.guests.delete(guestId);
 		}
-		ws.send(JSON.stringify({ kind: "result", id, ok: true, result: result ?? null }));
+		if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ kind: "result", id, ok: true, result: result ?? null }));
 	} catch (error) {
 		const text = error instanceof Error ? error.message : String(error);
-		ws.send(JSON.stringify({ kind: "result", id, ok: false, error: { message: text } }));
+		if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ kind: "result", id, ok: false, error: { message: text } }));
 	}
 }
 
@@ -727,7 +749,9 @@ export class WebBridgeService {
 				lastPongAt = Date.now();
 			});
 			ws.on("message", (data) => {
-				void handleWsMessage(ws, data);
+				void handleWsMessage(ws, data).catch((error) => {
+					console.warn("[web-bridge] message handling failed", String(error));
+				});
 			});
 			ws.on("close", () => {
 				clearInterval(heartbeat);

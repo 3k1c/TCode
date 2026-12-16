@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { resolveWorkspacePath } from "./fs-read";
 
 /** Browser-selected files are not paths. Receive bytes over an authenticated endpoint. */
+// Vision hydration is memory-bound; ordinary uploads stream to disk without this limit.
 export const WEB_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 
 export async function handleWebFileUpload(
@@ -18,8 +19,11 @@ export async function handleWebFileUpload(
     "x-content-type-options": "nosniff",
   };
   const fail = (status: number, error: string) => {
-    if (!res.headersSent) res.writeHead(status, headers).end(JSON.stringify({ error }));
+    if (!res.headersSent && !res.destroyed) res.writeHead(status, headers).end(JSON.stringify({ error }));
   };
+  let file: string | undefined;
+  let handle: FileHandle | undefined;
+  let saved = false;
   try {
     const rawName = req.headers["x-tcode-file-name"];
     if (typeof rawName !== "string" || rawName.length > 512) {
@@ -33,35 +37,38 @@ export async function handleWebFileUpload(
       fail(400, "Invalid file name");
       return;
     }
-    const declared = Number(req.headers["content-length"]);
-    if (Number.isFinite(declared) && declared > WEB_UPLOAD_MAX_BYTES) {
-      fail(413, "File exceeds 20 MiB limit");
-      return;
-    }
-    const chunks: Buffer[] = [];
+    const dir = join(dataDir, "uploads");
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, randomUUID() + "-" + name);
+    handle = await open(target, "wx", 0o600);
+    file = target;
     let bytes = 0;
     for await (const part of req) {
       const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+      await handle.writeFile(chunk);
       bytes += chunk.length;
-      if (bytes > WEB_UPLOAD_MAX_BYTES) {
-        fail(413, "File exceeds 20 MiB limit");
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
     }
-    if (req.aborted) return;
+    if (req.aborted || !req.complete || res.destroyed) return;
     if (bytes === 0) {
       fail(400, "Empty file");
       return;
     }
-    const dir = join(dataDir, "uploads");
-    await mkdir(dir, { recursive: true });
-    const file = join(dir, randomUUID() + "-" + name);
-    await writeFile(file, Buffer.concat(chunks), { flag: "wx", mode: 0o600 });
+    await handle.close();
+    handle = undefined;
     res.writeHead(201, headers).end(JSON.stringify({ path: file, name, bytes }));
-  } catch {
-    fail(400, "File upload failed");
+    saved = true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOSPC" || code === "EDQUOT") {
+      fail(507, "Server storage is full");
+    } else if (error instanceof URIError) {
+      fail(400, "Invalid file name encoding");
+    } else if (!req.aborted) {
+      fail(500, "File upload failed");
+    }
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+    if (file && !saved) await unlink(file).catch(() => {});
   }
 }
 
