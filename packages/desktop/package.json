@@ -18,8 +18,10 @@
 		"start": "electron-vite preview"
 	},
 	"dependencies": {
-		"@earendil-works/pi-ai": "1.7.0",
-		"@earendil-works/pi-coding-agent": "1.7.0",
+		"@earendil-works/pi-ai": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@simplewebauthn/browser": "14.2.0",
+		"@simplewebauthn/server": "14.2.1",
 		"@tcode/backend": "*",
 		"@tcode/shared": "*",
 		"esbuild": "0.25.12",

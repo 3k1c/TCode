@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -43,7 +43,7 @@ describe("git.exec", () => {
 	it("supports separate gitDir / workTree (shadow repo)", async () => {
 		const work = join(dir, "work");
 		const gd = join(dir, "shadow.git");
-		execFileSync("mkdir", ["-p", work]);
+		mkdirSync(work, { recursive: true });
 		writeFileSync(join(work, "a.txt"), "hi");
 		await runner.call({ cmd: "git.exec", cwd: work, gitDir: gd, workTree: work, args: ["init", "-q"] })!.promise;
 		const add = await runner.call({ cmd: "git.exec", cwd: work, gitDir: gd, workTree: work, args: ["add", "-A"] })!.promise;
@@ -52,8 +52,8 @@ describe("git.exec", () => {
 		expect(String(ls.stdout).trim()).toBe("a.txt");
 	});
 	it("times out", async () => {
-		const slow = new LocalRunner({ gitPath: "sleep" });
-		const r = await slow.call({ cmd: "git.exec", cwd: dir, args: ["5"], timeoutMs: 150 })!.promise;
+		const slow = new LocalRunner({ gitPath: process.execPath });
+		const r = await slow.call({ cmd: "git.exec", cwd: dir, args: ["-e", "setTimeout(() => {}, 5000)"], timeoutMs: 150 })!.promise;
 		expect(r.timedOut).toBe(true);
 		expect(r.ok).toBe(false);
 		slow.stop();
@@ -84,9 +84,9 @@ describe("shell.run", () => {
 		expect(chunks.filter((c) => c.k === "err").map((c) => c.s).join("")).toBe("err\n");
 	});
 	it("uses cwd and passes env through", async () => {
-		const { chunks } = await sh('pwd; echo "$FOO"', { env: { ...process.env, FOO: "bar" } as Record<string, string> });
+		const { chunks } = await sh(process.platform === "win32" ? 'pwd -W; echo "$FOO"' : 'pwd; echo "$FOO"', { env: { ...process.env, FOO: "bar" } as Record<string, string> });
 		const text = chunks.map((c) => c.s).join("");
-		expect(text).toContain(dir.replace(/\/$/, ""));
+		expect(text.replace(/\\/g, "/")).toContain(dir.replace(/\\/g, "/").replace(/\/$/, ""));
 		expect(text).toContain("bar");
 	});
 	it("handles multibyte output split across chunks", async () => {
@@ -109,11 +109,11 @@ describe("shell.run", () => {
 	it("times out and kills the whole process group", async () => {
 		const marker = join(dir, "alive");
 		const t0 = Date.now();
-		const { payload } = await sh(`(sleep 2; touch ${marker}) & sleep 30`, { timeoutMs: 300 });
+		const { payload } = await sh(`(sleep 2; touch alive) & sleep 30`, { timeoutMs: 300 });
 		expect(payload.timedOut).toBe(true);
 		expect(Date.now() - t0).toBeLessThan(5000);
 		await new Promise((r) => setTimeout(r, 2500));
-		expect(() => execFileSync("test", ["-e", marker])).toThrow(); // background child was killed too
+		expect(existsSync(marker)).toBe(false); // background child was killed too
 	});
 	it("returns after stop() with no calls accepted", () => {
 		runner.stop();

@@ -333,6 +333,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 	};
 
 	const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+		if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
 		if (at.handleKeyDown(e)) return;
 		if (slash.handleKeyDown(e)) return;
 
@@ -415,7 +416,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 	};
 
 	return (
-		<div ref={boxRef} className={centered ? "w-full max-w-[760px]" : "shrink-0 px-6 pb-3"}>
+		<div ref={boxRef} className={centered ? "w-full max-w-[760px]" : "min-w-0 shrink-0 px-3 pb-3 sm:px-6"}>
 			<div ref={cardRef} className="relative mx-auto max-w-[760px]">
 				{error && <SendErrorBar error={error} onRetry={handleSendReady} />}
 				{feedback && !error && (
@@ -453,15 +454,15 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 						{t("interaction.prefillNote", { source: extensionPrefillSource })}
 					</div>
 				)}
-				<ImageTray
-					images={images}
-					onPreview={setPreviewImage}
-					onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
-				/>
 				<div
 					onMouseDown={handleComposerMouseDown}
 					className="rounded-[20px] border-[0.5px] border-border bg-surface shadow-soft"
 				>
+					<ImageTray
+						images={images}
+						onPreview={setPreviewImage}
+						onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
+					/>
 					{quotes.length > 0 && (
 						<div className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
 							{quotes.map((quote) => (
@@ -526,7 +527,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 							))}
 							<textarea
 								ref={textareaRef}
-								className={`max-h-[200px] resize-none bg-transparent text-[14px] leading-relaxed outline-none placeholder:text-ink-faint select-text [field-sizing:content] ${
+								className={`max-h-[min(200px,30dvh)] resize-none bg-transparent text-[16px] sm:text-[14px] leading-relaxed outline-none placeholder:text-ink-faint select-text [field-sizing:content] ${
 									slashCommand || attachments.length > 0 ? "min-w-[140px] flex-1" : "w-full"
 								}`}
 								placeholder={slashCommand ? t("slash.argPlaceholder") : placeholder}
@@ -541,7 +542,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 							/>
 						</div>
 					</div>
-					<div ref={footerRowRef} className="flex min-w-0 items-center gap-1.5 px-3 pb-2 sm:gap-2">
+					<div ref={footerRowRef} className="flex min-w-0 items-center gap-1 px-2 pb-2 sm:gap-2 sm:px-3">
 						<input
 							ref={fileInputRef}
 							type="file"
@@ -554,7 +555,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 						/>
 						<button
 							type="button"
-							className="-ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-dim transition-colors hover:bg-hover hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
+							className="flex h-10 w-10 shrink-0 items-center justify-center sm:-ml-1 sm:h-7 sm:w-7 rounded-lg text-ink-dim transition-colors hover:bg-hover hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
 							aria-label="上載檔案或圖片"
 							title={uploading > 0 ? "檔案上載中" : "上載檔案或圖片"}
 							disabled={readOnly || uploading > 0}
@@ -575,7 +576,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 						{showStop && (
 							<button
 								type="button"
-								className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-colors hover:bg-ink-2"
+								className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full sm:h-8 sm:w-8 bg-ink text-on-ink transition-colors hover:bg-ink-2"
 								onClick={() => void send.handleStop()}
 								aria-label={t("composer.stop")}
 							>
@@ -585,7 +586,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
 						{showSend && (
 							<button
 								type="button"
-								className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-colors hover:bg-ink-2 disabled:opacity-30"
+								className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full sm:h-8 sm:w-8 bg-ink text-on-ink transition-colors hover:bg-ink-2 disabled:opacity-30"
 								disabled={readOnly || !hasContent || sending || uploading > 0}
 								onClick={handleSendReady}
 								aria-label={t("composer.send")}

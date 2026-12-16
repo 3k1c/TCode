@@ -13,7 +13,12 @@ try {
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(25000);
-      await page.goto(base + "/?token=" + encodeURIComponent(token));
+      const probe=await context.request.get(base + "/",{maxRedirects:0});
+      if(probe.status()===303) {
+        await page.goto(base+"/login");
+        await page.locator("#password").fill(token);
+        await page.locator("form button[type=submit]").click();
+      } else await page.goto(base + "/?token=" + encodeURIComponent(token));
       const trigger = page.locator("[data-model-picker-trigger]");
       await trigger.waitFor({ state: "visible" });
       await trigger.click();

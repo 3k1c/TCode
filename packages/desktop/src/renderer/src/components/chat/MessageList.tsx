@@ -98,7 +98,7 @@ export function MessageList({ sessionId }: { sessionId?: string | null }) {
 		updateFollowing(true);
 		pinToBottom();
 		syncViewportOffBottom(scrollRef.current);
-	}, [pinToBottom, updateFollowing, syncViewportOffBottom]);
+	}, [viewSessionId, pinToBottom, updateFollowing, syncViewportOffBottom]);
 
 	const handleSummaryToggle = (e: MouseEvent) => {
 		const el = scrollRef.current;
@@ -222,6 +222,7 @@ export function MessageList({ sessionId }: { sessionId?: string | null }) {
 	const handleScroll = () => {
 		const el = scrollRef.current;
 		if (!el) return;
+		const previousScrollTop = lastScrollTopRef.current;
 		const heightShrank = el.scrollHeight < lastScrollHeightRef.current;
 		const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
 		if (atBottom) updateFollowing(true);
@@ -232,7 +233,7 @@ export function MessageList({ sessionId }: { sessionId?: string | null }) {
 		if (renderedFromRef.current > 0 && el.scrollTop < MOUNT_TRIGGER_PX) requestEarlierRows();
 
 		if (
-			el.scrollTop >= lastScrollTopRef.current &&
+			el.scrollTop >= previousScrollTop &&
 			Math.abs(el.scrollTop - lastReclaimProbeRef.current) >= RECLAIM_PROBE_PX
 		) {
 			lastReclaimProbeRef.current = el.scrollTop;
@@ -313,7 +314,7 @@ export function MessageList({ sessionId }: { sessionId?: string | null }) {
 				style={{ "--edge-fade-size": "28px" } as CSSProperties}
 				className="edge-fade relative z-10 h-full overflow-x-hidden overflow-y-auto [overflow-anchor:auto]"
 			>
-				<div ref={contentRef} className="mx-auto flex max-w-[760px] flex-col gap-6 px-6 pt-8 pb-16">
+				<div ref={contentRef} className="mx-auto flex max-w-[760px] flex-col gap-4 px-3 pt-5 pb-16 sm:gap-6 sm:px-6 sm:pt-8">
 					{items}
 					{transcript.retrying && <RetryNote info={transcript.retrying} />}
 				</div>

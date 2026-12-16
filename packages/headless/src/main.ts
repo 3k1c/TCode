@@ -1,5 +1,6 @@
 import "./boot-env";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { protectMasterToken, unprotectMasterToken } from "./web-master-secret";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createLogger, initLogging, PiBackend, setCheckIgnoreOverride } from "@tcode/backend";
@@ -37,18 +38,23 @@ function envInt(name: string, fallback: number): number {
  * Token precedence: TCODE_TOKEN env -> existing file -> freshly generated (file mode 0600).
  */
 function prepareWebAccessConfig(configPath: string, port: number, scope: "local" | "lan"): { token: string; generated: boolean } {
-	let existing: { token?: unknown } = {};
+	let existing: { token?: unknown; tokenProtected?: unknown } = {};
 	try {
 		existing = JSON.parse(readFileSync(configPath, "utf8")) as typeof existing;
-	} catch {}
+	} catch (error) { if (existsSync(configPath)) throw error; }
 	const fromEnv = process.env.TCODE_TOKEN?.trim();
 	if (fromEnv && fromEnv.length < 16) throw new Error("TCODE_TOKEN must be at least 16 characters");
-	const fromFile = typeof existing.token === "string" && existing.token.length >= 16 ? existing.token : null;
+	const fromFile = !fromEnv && typeof existing.tokenProtected === "string" && process.platform === "win32"
+		? unprotectMasterToken(existing.tokenProtected)
+		: typeof existing.token === "string" && existing.token.length >= 16 ? existing.token : null;
 	const token = fromEnv || fromFile || randomBytes(24).toString("base64url");
-	writeFileSync(configPath, JSON.stringify({ enabled: true, port, scope, token }, null, 2), {
+	const protectedConfig = process.platform === "win32" ? { tokenProtected: !fromEnv && typeof existing.tokenProtected === "string" ? existing.tokenProtected : protectMasterToken(token) } : { token };
+	const tmp = configPath + ".new";
+	writeFileSync(tmp, JSON.stringify({ enabled: true, port, scope, ...protectedConfig }, null, 2), {
 		encoding: "utf8",
 		mode: 0o600,
 	});
+	renameSync(tmp, configPath);
 	try {
 		chmodSync(configPath, 0o600);
 	} catch {}
@@ -131,7 +137,7 @@ async function main(): Promise<void> {
 	if (!existsSync(join(rendererDir, "index.html"))) {
 		log.warn("renderer build not found", { rendererDir });
 	}
-	const webBridge = new WebBridgeService({ configPath, rendererDir, devUrl: "", defaultPort: port });
+	const webBridge = new WebBridgeService({ configPath, rendererDir, devUrl: "", defaultPort: port, ...(process.platform === "win32" ? { deviceAuthToken: token } : {}) });
 	await webBridge.init();
 	const status = webBridge.status();
 	log.info("web bridge", { listening: status.listening, port: status.port, scope: status.scope });

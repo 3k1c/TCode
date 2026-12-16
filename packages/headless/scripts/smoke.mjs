@@ -1,7 +1,7 @@
 // End-to-end smoke test against a running headless server.
 //   TCODE_TOKEN=... [TCODE_URL=http://127.0.0.1:1200] [TCODE_ORIGIN=https://host] node scripts/smoke.mjs
 // TCODE_SMOKE_LIGHT=1 skips checks that leave data behind (sessions, checkpoints) - use it against a live deployment.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,10 +20,18 @@ const check = (name, ok, extra = "") => {
 };
 
 check("no token -> 401", (await fetch(`${base}/api/auth-check`)).status === 401);
-check("token -> 204", (await fetch(`${base}/api/auth-check?token=${TOKEN}`)).status === 204);
-const r = await fetch(`${base}/?token=${TOKEN}`, { redirect: "manual" });
-const cookie = r.headers.get("set-cookie")?.split(";")[0];
-check("token -> cookie + redirect", r.status === 302 && !!cookie);
+let r;
+const probe=await fetch(base+"/",{redirect:"manual"});
+if(probe.status===303 && probe.headers.get("location")==="/login"){
+  check("query token rejected",(await fetch(base+"/api/auth-check?token="+encodeURIComponent(TOKEN))).status===401);
+  r=await fetch(base+"/login",{method:"POST",redirect:"manual",headers:{origin:origin||new URL(base).origin,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token:TOKEN})});
+  check("password -> independent device cookie + redirect",r.status===303&&!!r.headers.get("set-cookie"));
+}else{
+  check("token -> 204",(await fetch(base+"/api/auth-check?token="+encodeURIComponent(TOKEN))).status===204);
+  r=await fetch(base+"/?token="+encodeURIComponent(TOKEN),{redirect:"manual"});
+  check("token -> cookie + redirect",r.status===302&&!!r.headers.get("set-cookie"));
+}
+const cookie=r.headers.get("set-cookie")?.split(";")[0];
 const html = await (await fetch(`${base}/`, { headers: { cookie } })).text();
 check("renderer served", html.includes('id="root"'));
 
@@ -37,6 +45,14 @@ ws.on("message", (d) => {
 	const m = JSON.parse(d.toString());
 	if (m.kind === "result") pending.get(m.id)?.(m);
 	else if (m.kind === "event" && m.channel === "pty:data") ptyOut += m.payload.data;
+	else if (m.kind === "event" && m.channel === "pi:trust-request" && !light) {
+		// Explicitly deny project resources for this isolated smoke project only.
+		const request = m.payload;
+		if (request?.cwd && realpathSync(request.cwd) === realpathSync(proj)) {
+			const answer = request.options.findIndex((option) => option.key === "deny");
+			if (answer >= 0) void call("trust:respond", { requestId: request.id, answer });
+		}
+	}
 });
 const call = (channel, args) =>
 	new Promise((res) => {

@@ -73,7 +73,7 @@ export function WebAccessPanel() {
 			? `${tunnel.url.replace(/\/+$/, "")}/`
 			: null;
 	const accessBase = effectiveScope === "internet" ? tunnelBase : status?.url;
-	const pairUrl = accessBase ? `${accessBase.replace(/\/+$/, "")}/?token=${status?.token ?? ""}` : null;
+	const pairUrl = import.meta.env.VITE_TCODE_HEADLESS && status && !status.token ? window.location.origin + "/" : accessBase ? `${accessBase.replace(/\/+$/, "")}/?token=${status?.token ?? ""}` : null;
 
 	useEffect(() => {
 		if (!pairUrl) {
@@ -122,6 +122,13 @@ export function WebAccessPanel() {
 		});
 	};
 
+	if (import.meta.env.VITE_TCODE_HEADLESS && status && !status.token) return (
+		<div className="flex flex-col gap-3">
+			<a href="/devices" className="flex min-h-12 items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink no-underline hover:bg-hover"><span>已登入裝置</span><span className="text-xs text-ink-dim">Passkey／管理及登出 →</span></a>
+			<div className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink"><div>網頁連線地址</div><div className="mt-2 flex flex-wrap items-center gap-2"><span className="break-all text-ink-dim">{window.location.origin}</span><button type="button" className="rounded-md border border-border px-3 py-2 text-xs" onClick={()=>void copyText(window.location.origin)}>{t("settings.web.copy")}</button></div></div>
+			<p className="text-xs text-ink-dim">每個裝置獨立授權。登出會同時撤銷此裝置的 Passkey。</p>
+		</div>
+	);
 	return (
 		<div className="flex flex-col gap-5">
 			<div>
@@ -180,7 +187,7 @@ export function WebAccessPanel() {
 										<img src={qrDataUrl} alt={t("settings.web.qr")} className="h-[180px] w-[180px]" />
 									)}
 								</div>
-								<div className="flex justify-end">
+								<div className={import.meta.env.VITE_TCODE_HEADLESS && !status.token ? "hidden" : "flex justify-end"}>
 									<button
 										type="button"
 										className="text-[11px] text-ink-faint transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"

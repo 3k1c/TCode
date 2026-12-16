@@ -2,7 +2,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { hostname, networkInterfaces } from "node:os";
-import { extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
+import { WebDeviceAuth, deviceTransport } from "./web-device-auth";
 import { gzipSync } from "node:zlib";
 import {
 	EXTENSION_DIALOG_CHANNELS,
@@ -87,6 +88,8 @@ export interface WebBridgeServiceOptions {
 	devUrl: string;
 
 	defaultPort: number;
+	/** Headless Windows login uses per-device sessions; legacy desktop bridge remains unchanged. */
+	deviceAuthToken?: string;
 }
 
 const bridgeClients = new Set<WebSocket>();
@@ -131,6 +134,7 @@ export function hasBridgeClients(): boolean {
 
 interface BridgeSession {
 	guests: Set<string>;
+	sockets: Set<WebSocket>;
 
 	timer: ReturnType<typeof setTimeout> | null;
 }
@@ -142,16 +146,32 @@ const socketSessions = new WeakMap<WebSocket, string>();
 const SESSION_GRACE_MS = 30_000;
 
 function bindBridgeSession(ws: WebSocket, sessionId: string): void {
+	const previous = socketSessions.get(ws);
+	if (previous === sessionId) return;
+	if (previous !== undefined) releaseBridgeSession(ws);
 	let session = bridgeSessions.get(sessionId);
 	if (!session) {
-		session = { guests: new Set(), timer: null };
+		session = { guests: new Set(), sockets: new Set(), timer: null };
 		bridgeSessions.set(sessionId, session);
 	}
 	if (session.timer) {
 		clearTimeout(session.timer);
 		session.timer = null;
 	}
+	session.sockets.add(ws);
 	socketSessions.set(ws, sessionId);
+}
+
+function destroyBridgeGuest(guestId: string): void {
+	const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
+	if (!destroy) return;
+	try {
+		void Promise.resolve(destroy({ id: guestId })).catch((error) => {
+			console.warn("[web-bridge] browser cleanup failed", String(error));
+		});
+	} catch (error) {
+		console.warn("[web-bridge] browser cleanup failed", String(error));
+	}
 }
 
 function releaseBridgeSession(ws: WebSocket): void {
@@ -159,17 +179,16 @@ function releaseBridgeSession(ws: WebSocket): void {
 	if (!sessionId) return;
 	socketSessions.delete(ws);
 	const session = bridgeSessions.get(sessionId);
-	if (!session || session.timer) return;
+	if (!session) return;
+	session.sockets.delete(ws);
+	if (session.sockets.size > 0 || session.timer) return;
 	session.timer = setTimeout(() => {
+		if (session.sockets.size > 0 || bridgeSessions.get(sessionId) !== session) return;
 		bridgeSessions.delete(sessionId);
-		const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
-		if (!destroy) return;
-		for (const guestId of session.guests) {
-			try {
-				destroy({ id: guestId });
-			} catch {}
-		}
+		for (const guestId of session.guests) destroyBridgeGuest(guestId);
+		session.guests.clear();
 	}, SESSION_GRACE_MS);
+	session.timer.unref();
 }
 
 function extraBridgeHosts(): string[] {
@@ -246,7 +265,8 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 	} catch {
 		return;
 	}
-	if (message.kind === "hello" && typeof message.session === "string") {
+	if (!message || typeof message !== "object" || Array.isArray(message)) return;
+	if (message.kind === "hello" && typeof message.session === "string" && message.session.length > 0 && message.session.length <= 256) {
 		bindBridgeSession(ws, message.session);
 		// A reconnect can miss arbitrary in-flight Pi events. Send a complete,
 		// authoritative runtime snapshot rather than relying on timed UI polling.
@@ -284,6 +304,9 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 	const id = message.id;
 	const channel = typeof message.channel === "string" ? message.channel : "";
 	const handler = invokeRegistry.get(channel);
+	// Capture ownership before the async handler: close/rebind may happen while it runs.
+	const sessionId = socketSessions.get(ws);
+	const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
 	try {
 		if (!handler) throw new Error(`unknown channel: ${channel}`);
 		const args = channel === IpcChannels.prompt && process.env.TCODE_HEADLESS === "1"
@@ -291,21 +314,24 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
             : message.args;
         const result = await handler(args ?? undefined);
 
-		const sessionId = socketSessions.get(ws);
-		const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
-		if (session) {
-			if (channel === IpcChannels.remoteBrowserCreate) {
-				const guestId = (result as { id?: unknown } | null)?.id;
-				if (typeof guestId === "string") session.guests.add(guestId);
-			} else if (channel === IpcChannels.remoteBrowserDestroy) {
-				const guestId = (message.args as { id?: string } | null)?.id;
-				if (guestId) session.guests.delete(guestId);
+		if (channel === IpcChannels.remoteBrowserCreate) {
+			const guestId = (result as { id?: unknown } | null)?.id;
+			if (typeof guestId === "string") {
+				if (sessionId && session && bridgeSessions.get(sessionId) === session) {
+					session.guests.add(guestId);
+				} else if (session || ws.readyState !== ws.OPEN) {
+					// The owning session expired before creation finished.
+					destroyBridgeGuest(guestId);
+				}
 			}
+		} else if (channel === IpcChannels.remoteBrowserDestroy && session) {
+			const guestId = (message.args as { id?: string } | null)?.id;
+			if (guestId) session.guests.delete(guestId);
 		}
-		ws.send(JSON.stringify({ kind: "result", id, ok: true, result: result ?? null }));
+		if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ kind: "result", id, ok: true, result: result ?? null }));
 	} catch (error) {
 		const text = error instanceof Error ? error.message : String(error);
-		ws.send(JSON.stringify({ kind: "result", id, ok: false, error: { message: text } }));
+		if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ kind: "result", id, ok: false, error: { message: text } }));
 	}
 }
 
@@ -404,6 +430,8 @@ export class WebBridgeService {
 	private config: { enabled: boolean; port: number; scope: WebAccessScope; token: string };
 	private server: Server | null = null;
 	private listening = false;
+	private deviceAuth: WebDeviceAuth | null = null;
+	private readonly deviceSockets = new Map<WebSocket, string>();
 
 	private allowedHosts: Set<string> = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
@@ -421,7 +449,7 @@ export class WebBridgeService {
 			};
 			const port = parsed.port;
 			const token =
-				typeof parsed.token === "string" && parsed.token.length >= 16 ? parsed.token : generateToken();
+				this.options.deviceAuthToken ?? (typeof parsed.token === "string" && parsed.token.length >= 16 ? parsed.token : generateToken());
 			this.config = {
 				enabled: parsed.enabled === true,
 				port:
@@ -432,7 +460,7 @@ export class WebBridgeService {
 				token,
 			};
 
-			if (token !== parsed.token) this.save();
+			if (token !== parsed.token && !this.options.deviceAuthToken) this.save();
 		} catch {
 			this.config = {
 				enabled: false,
@@ -440,6 +468,16 @@ export class WebBridgeService {
 				scope: "local",
 				token: generateToken(),
 			};
+		}
+		if (this.options.deviceAuthToken) {
+			this.config.token = this.options.deviceAuthToken;
+			this.deviceAuth = new WebDeviceAuth(join(dirname(this.options.configPath), "web-devices.json"), this.config.token, (id) => {
+				for (const [ws, device] of this.deviceSockets) if (device === id) {
+					this.deviceSockets.delete(ws);
+					bridgeClients.delete(ws);
+					ws.close(4401, "device revoked");
+				}
+			});
 		}
 		if (this.config.enabled) await this.start();
 	}
@@ -452,7 +490,7 @@ export class WebBridgeService {
 			port: this.listening ? this.port() : this.config.port,
 			scope: this.config.scope,
 			url: this.listening ? `http://${address}:${this.port()}` : null,
-			token: this.config.token,
+			token: this.deviceAuth ? "" : this.config.token,
 		};
 	}
 
@@ -536,11 +574,11 @@ export class WebBridgeService {
 	}
 
 	private cookieAuthorized(req: IncomingMessage): boolean {
-		return tokenMatches(cookieToken(req.headers.cookie), this.config.token);
+		return this.deviceAuth ? !!this.deviceAuth.authenticate(req) : tokenMatches(cookieToken(req.headers.cookie), this.config.token);
 	}
 
 	private queryAuthorized(url: URL): boolean {
-		return tokenMatches(url.searchParams.get("token"), this.config.token);
+		return !this.deviceAuth && tokenMatches(url.searchParams.get("token"), this.config.token);
 	}
 
 	private originAllowed(origin: string | undefined): boolean {
@@ -561,6 +599,17 @@ export class WebBridgeService {
 
 		const server: Server = createServer((req, res) => {
 			const url = new URL(req.url ?? "/", "http://127.0.0.1");
+			if (this.deviceAuth) {
+				const transport = deviceTransport(req, this.allowedHosts);
+				if (!transport) { res.writeHead(403, {"cache-control":"no-store"}).end("HTTPS required"); return; }
+				if (req.method === "GET" && url.pathname === "/tcode-passkey.js") {
+					try { res.writeHead(200,{"content-type":"text/javascript; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}).end(readFileSync(join(rendererDir,"tcode-passkey.js"))); }
+					catch { if(!res.headersSent) res.writeHead(404).end(); else res.end(); }
+					return;
+				}
+				if (this.deviceAuth.handle(req,res,url,transport)) return;
+				if (req.method === "GET" && (url.pathname === "/" || url.pathname === AUTH_CHECK_PATH)) this.deviceAuth.renew(req,res,transport);
+			}
             if (url.pathname.startsWith("/api/push/") && bridgeExtensionHandler) {
                 let sameOrigin = false;
                 try {
@@ -644,6 +693,9 @@ export class WebBridgeService {
 			}
 
 			if (!this.cookieAuthorized(req)) {
+				if (this.deviceAuth && !url.pathname.startsWith("/api/")) {
+					res.writeHead(303, { location: "/login", "cache-control":"no-store", "referrer-policy":"no-referrer" }).end(); return;
+				}
 				if (this.queryAuthorized(url)) {
 					url.searchParams.delete("token");
 					const search = url.searchParams.toString();
@@ -704,12 +756,17 @@ export class WebBridgeService {
 				return;
 			}
 
-			if (!this.cookieAuthorized(req) && !this.queryAuthorized(url)) {
+			const device = this.deviceAuth?.authenticate(req);
+			const transport = this.deviceAuth ? deviceTransport(req,this.allowedHosts) : null;
+			if (this.deviceAuth ? (!device || !transport || (!!req.headers.origin && req.headers.origin!==transport.origin)) : (!this.cookieAuthorized(req) && !this.queryAuthorized(url))) {
 				socket.write("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
 				socket.destroy();
 				return;
 			}
-			wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws));
+			wss.handleUpgrade(req, socket, head, (ws) => {
+				if (device) this.deviceSockets.set(ws,device.id);
+				wss.emit("connection", ws);
+			});
 		});
 		wss.on("connection", (ws) => {
 			bridgeClients.add(ws);
@@ -725,14 +782,19 @@ export class WebBridgeService {
 			}, HEARTBEAT_MS);
 			ws.on("pong", () => {
 				lastPongAt = Date.now();
+				const id = this.deviceSockets.get(ws); if (id) this.deviceAuth?.touch(id);
 			});
 			ws.on("message", (data) => {
-				void handleWsMessage(ws, data);
+				if (this.deviceAuth && !this.deviceAuth.active(this.deviceSockets.get(ws) ?? "")) { ws.close(4401, "device revoked"); return; }
+				void handleWsMessage(ws, data).catch((error) => {
+					console.warn("[web-bridge] message handling failed", String(error));
+				});
 			});
 			ws.on("close", () => {
 				clearInterval(heartbeat);
 				clearInterval(janitor);
 				bridgeClients.delete(ws);
+				this.deviceSockets.delete(ws);
 				releaseBridgeSession(ws);
 			});
 			ws.on("error", () => {});
@@ -770,6 +832,8 @@ export class WebBridgeService {
 	}
 
 	private save(): void {
+		// Headless config is protected and owned by the server operator.
+		if (this.options.deviceAuthToken) return;
 		try {
 			writeFileSync(this.options.configPath, JSON.stringify(this.config, null, 2), "utf8");
 		} catch (error) {

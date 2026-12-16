@@ -18,3 +18,13 @@ stackoverflow.com
 
 # Application's own VAPID subject, not an additional delivery endpoint.
 tcode.kovami.app
+
+# SimpleWebAuthn server 14.2.1: source references only. Both metadata services
+# are DISABLED by default; TCode does not initialize either service and uses
+# attestationType=none. No new runtime egress is enabled by this review.
+c-mds.fidoalliance.org
+mds.fidoalliance.org
+fidoalliance.org
+simplewebauthn.dev
+w3c.github.io
+www.apache.org

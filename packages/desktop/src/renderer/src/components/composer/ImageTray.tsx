@@ -15,11 +15,11 @@ export function ImageTray({
 	const t = useT();
 	if (images.length === 0) return null;
 	return (
-		<div className="absolute bottom-full left-0 z-10 mb-2 flex max-w-full flex-wrap items-end gap-2">
+		<div className="flex min-w-0 max-w-full items-center gap-2 overflow-x-auto px-3 pt-3 pb-1">
 			{images.map((image, index) => (
 				<div
 					key={index}
-					className="group relative"
+					className="group relative shrink-0 p-1"
 				>
 					<button
 						type="button"
@@ -34,11 +34,11 @@ export function ImageTray({
 					</button>
 					<button
 						type="button"
-						className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-ink text-on-ink shadow transition-colors hover:bg-red-600"
+						className="absolute right-0 top-0 flex h-7 w-7 items-center justify-center rounded-full bg-ink text-on-ink shadow transition-colors hover:bg-red-600"
 						aria-label={t("composer.removeImage")}
 						onClick={() => onRemove(index)}
 					>
-						<CloseIcon size={8} />
+						<CloseIcon size={12} />
 					</button>
 				</div>
 			))}

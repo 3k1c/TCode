@@ -79,6 +79,7 @@ const renderer = join(desktop, "out/renderer");
 if (existsSync(join(renderer, "index.html"))) {
 	const headlessRenderer = join(dist, "renderer");
 	cpSync(renderer, headlessRenderer, { recursive: true });
+	await build({ entryPoints: [join(desktop,"src/renderer/src/lib/web-passkey-client.ts")], outfile: join(headlessRenderer,"tcode-passkey.js"), bundle:true, platform:"browser", format:"iife", target:"es2022", minify:true });
 
 	// Headless web shortcut / home-screen icon only; leave Electron artwork unchanged.
 	cpSync(join(here, "assets/web-icons"), join(headlessRenderer, "icons"), { recursive: true });

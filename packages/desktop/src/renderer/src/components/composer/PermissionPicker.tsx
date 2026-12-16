@@ -67,10 +67,11 @@ export function PermissionPicker({ compact = false }: { compact?: boolean }) {
 	const chip = (
 		<button
 			type="button"
-			className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs whitespace-nowrap transition-colors hover:bg-hover ${
+			className={`flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 py-1 sm:min-h-0 sm:min-w-0 text-xs whitespace-nowrap transition-colors hover:bg-hover ${
 				mode === "fullAccess" ? "text-warn hover:text-warn" : "text-ink-dim hover:text-ink"
 			} ${gateOff ? "cursor-not-allowed opacity-40 hover:bg-transparent" : ""}`}
 			aria-label={t("composer.permissionMode")}
+			aria-expanded={open}
 			disabled={gateOff === true}
 			onClick={() => setOpen((v) => !v)}
 		>
@@ -93,7 +94,7 @@ export function PermissionPicker({ compact = false }: { compact?: boolean }) {
 			{open && !gateOff && (
 				<div
 					data-composer-overlay=""
-					className="absolute bottom-full left-0 z-30 mb-1 w-64 rounded-xl bg-surface p-1 shadow-pop"
+					className="absolute bottom-full left-0 z-30 mb-1 w-64 max-w-[calc(100vw-5rem)] rounded-xl bg-surface p-1 shadow-pop"
 				>
 					{MODES.map((m) => {
 						const selected = mode === m;

@@ -12,7 +12,7 @@ export function EmptyState() {
 	}, [load]);
 
 	return (
-		<div className="flex h-full flex-col items-center justify-center gap-8 px-8 pb-[8vh]">
+		<div className="flex h-full min-h-0 flex-col items-center justify-center gap-5 overflow-y-auto px-3 pb-[5vh] sm:gap-8 sm:px-8 sm:pb-[8vh]">
 			<EmptyPrompt />
 			<Composer centered />
 			<ProjectBranchPicker />

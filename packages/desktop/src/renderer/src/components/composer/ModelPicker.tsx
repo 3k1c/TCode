@@ -123,6 +123,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 	};
 
 	const onSearchKeyDown = (e: React.KeyboardEvent) => {
+		if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
 		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 			e.preventDefault();
 			if (flat.length === 0) return;
@@ -144,14 +145,15 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 		current?.label ?? (current ? `${current.provider}/${current.id}` : t("composer.modelDefault"));
 
 	return (
-		<div ref={ref} className="relative">
+		<div ref={ref} className="relative min-w-0">
 			<button
 				type="button"
 				ref={triggerRef}
 				data-model-picker-trigger=""
 				aria-haspopup="dialog"
 				aria-expanded={open}
-				className="flex w-full min-w-0 max-w-[208px] items-center gap-1 rounded-full px-2.5 py-1 text-xs text-ink-dim transition-colors hover:bg-hover hover:text-ink"
+				title={label}
+				className="flex min-h-10 w-full min-w-0 max-w-[208px] items-center sm:min-h-0 gap-1 rounded-full px-2.5 py-1 text-xs text-ink-dim transition-colors hover:bg-hover hover:text-ink"
 				onClick={(e) => {
 					openByKeyboard.current = e.detail === 0;
 					setOpen((v) => !v);

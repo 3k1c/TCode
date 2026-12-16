@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectResourceLoader } from "../src/project/trust-loader";
 import { SkillPrefsService } from "../src/settings/skill-prefs";
 import { slashCommandsForLoader } from "../src/slash-commands";
@@ -12,7 +12,12 @@ async function makeHarness() {
 	const agentDir = join(root, "agent");
 	const cwd = join(root, "project");
 	await mkdir(cwd, { recursive: true });
-	process.env.PI_CODING_AGENT_DIR = agentDir;
+	// Stop ancestor .agents discovery at the test project boundary.
+	await mkdir(join(cwd, ".git"), { recursive: true });
+	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+	// Pi also discovers ~/.agents/skills. Isolate the fixture from the real user home.
+	vi.stubEnv("HOME", root);
+	vi.stubEnv("USERPROFILE", root);
 
 	for (const name of ["alpha-skill", "beta-skill"]) {
 		const dir = join(agentDir, "skills", name);
@@ -37,11 +42,7 @@ async function makeHarness() {
 }
 
 describe("skillsOverride（用户关闭模型自动调用）", () => {
-	const envBefore = process.env.PI_CODING_AGENT_DIR;
-	afterEach(() => {
-		if (envBefore === undefined) process.env.PI_CODING_AGENT_DIR = undefined;
-		else process.env.PI_CODING_AGENT_DIR = envBefore;
-	});
+	afterEach(() => vi.unstubAllEnvs());
 
 	it("关闭的 skill 置 disableModelInvocation，未关闭的不动；两者都仍在 / 列表", async () => {
 		const { loader, prefs, root } = await makeHarness();

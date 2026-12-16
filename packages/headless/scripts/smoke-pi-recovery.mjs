@@ -59,13 +59,18 @@ async function start() {
 	child.stderr.on("data", (v) => output += v);
 	await waitFor(async () => {
 		if (child.exitCode !== null) throw new Error("Worker exited: " + output);
-		try { return (await fetch(`${base}/api/auth-check?token=${token}`)).status === 204; }
+		try { return (await fetch(base+"/api/auth-check")).status === 401; }
 		catch { return false; }
 	}, "worker ready");
 	const events = [];
 	const pending = new Map();
 	let id = 0;
-	client = new WebSocket(base.replace("http", "ws") + "/api/ws?token=" + token);
+	const probe=await fetch(base+"/",{redirect:"manual"});
+	if(probe.status===303){
+		const login=await fetch(base+"/login",{method:"POST",redirect:"manual",headers:{origin:base,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token})});
+		if(login.status!==303)throw Error("Recovery smoke login failed");
+		client=new WebSocket(base.replace("http","ws")+"/api/ws",{headers:{cookie:login.headers.get("set-cookie")?.split(";")[0]}});
+	}else client = new WebSocket(base.replace("http", "ws") + "/api/ws?token=" + token);
 	client.on("message", (data) => {
 		const m = JSON.parse(String(data));
 		if (m.kind === "event") events.push(m);
