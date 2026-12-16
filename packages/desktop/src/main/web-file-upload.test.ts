@@ -46,7 +46,7 @@ describe("streamed HTTP file uploads", () => {
       expect(response.status).toBe(201);
       const file = await response.json() as { path: string; bytes: number };
       expect(file.bytes).toBe(bytes.length);
-      expect(await readFile(file.path)).toEqual(Buffer.from(bytes));
+      expect((await readFile(file.path)).equals(Buffer.from(bytes))).toBe(true);
       const empty = await fetch(url, { method: "POST", headers, body: new Uint8Array() });
       expect(empty.status).toBe(400);
       await empty.text();
