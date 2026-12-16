@@ -159,6 +159,18 @@ function bindBridgeSession(ws: WebSocket, sessionId: string): void {
 	socketSessions.set(ws, sessionId);
 }
 
+function destroyBridgeGuest(guestId: string): void {
+	const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
+	if (!destroy) return;
+	try {
+		void Promise.resolve(destroy({ id: guestId })).catch((error) => {
+			console.warn("[web-bridge] browser cleanup failed", String(error));
+		});
+	} catch (error) {
+		console.warn("[web-bridge] browser cleanup failed", String(error));
+	}
+}
+
 function releaseBridgeSession(ws: WebSocket): void {
 	const sessionId = socketSessions.get(ws);
 	if (!sessionId) return;
@@ -170,13 +182,8 @@ function releaseBridgeSession(ws: WebSocket): void {
 	session.timer = setTimeout(() => {
 		if (session.sockets.size > 0 || bridgeSessions.get(sessionId) !== session) return;
 		bridgeSessions.delete(sessionId);
-		const destroy = invokeRegistry.get(IpcChannels.remoteBrowserDestroy);
-		if (!destroy) return;
-		for (const guestId of session.guests) {
-			try {
-				destroy({ id: guestId });
-			} catch {}
-		}
+		for (const guestId of session.guests) destroyBridgeGuest(guestId);
+		session.guests.clear();
 	}, SESSION_GRACE_MS);
 }
 
@@ -293,6 +300,9 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
 	const id = message.id;
 	const channel = typeof message.channel === "string" ? message.channel : "";
 	const handler = invokeRegistry.get(channel);
+	// Capture ownership before the async handler: close/rebind may happen while it runs.
+	const sessionId = socketSessions.get(ws);
+	const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
 	try {
 		if (!handler) throw new Error(`unknown channel: ${channel}`);
 		const args = channel === IpcChannels.prompt && process.env.TCODE_HEADLESS === "1"
@@ -300,16 +310,19 @@ async function handleWsMessage(ws: WebSocket, raw: RawData): Promise<void> {
             : message.args;
         const result = await handler(args ?? undefined);
 
-		const sessionId = socketSessions.get(ws);
-		const session = sessionId ? bridgeSessions.get(sessionId) : undefined;
-		if (session) {
-			if (channel === IpcChannels.remoteBrowserCreate) {
-				const guestId = (result as { id?: unknown } | null)?.id;
-				if (typeof guestId === "string") session.guests.add(guestId);
-			} else if (channel === IpcChannels.remoteBrowserDestroy) {
-				const guestId = (message.args as { id?: string } | null)?.id;
-				if (guestId) session.guests.delete(guestId);
+		if (channel === IpcChannels.remoteBrowserCreate) {
+			const guestId = (result as { id?: unknown } | null)?.id;
+			if (typeof guestId === "string") {
+				if (sessionId && session && bridgeSessions.get(sessionId) === session) {
+					session.guests.add(guestId);
+				} else if (ws.readyState !== ws.OPEN) {
+					// The owning session expired before creation finished.
+					destroyBridgeGuest(guestId);
+				}
 			}
+		} else if (channel === IpcChannels.remoteBrowserDestroy && session) {
+			const guestId = (message.args as { id?: string } | null)?.id;
+			if (guestId) session.guests.delete(guestId);
 		}
 		if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ kind: "result", id, ok: true, result: result ?? null }));
 	} catch (error) {
